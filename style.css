@@ -512,7 +512,6 @@ footer a:hover { text-decoration: underline; }
 .thumb i.blk { background: var(--blk); border: 0; }
 .pinfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .pname { font-weight: 700; font-size: 14px; }
-.pmeta { color: var(--muted); font-size: 12px; }
 .pbest {
   flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: 13px;
   font-weight: 700; color: var(--ink-soft);
@@ -530,6 +529,5 @@ footer a:hover { text-decoration: underline; }
   .thumb { width: 44px; height: 44px; }
   .prow { padding: 7px 9px; gap: 9px; }
   .pname { font-size: 13px; }
-  .pmeta { font-size: 11px; }
   .sizepill { padding: 5px 12px; font-size: 12.5px; }
 }

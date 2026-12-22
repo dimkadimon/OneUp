@@ -402,6 +402,7 @@
       }
     }
     $('#undoBtn').disabled = !game.history.length;
+    $('#clearBtn').disabled = !!game.solved;   // nothing left to clear after a win
     renderPads();
     updateTimer();
   }
@@ -511,14 +512,10 @@
 
   /** Text shared with friends: the time, never the grid. */
   function shareText() {
-    if (game.mode === 'practice') {
-      return 'One Up practice (' + game.n + '×' + game.n + ' #'
-        + (practiceIndex(game.pid) + 1) + ') — solved in '
-        + fmtTime(game.elapsed) + '.';
-    }
-    const when = game.isToday ? 'today' : 'the ' + game.date + ' puzzle';
-    return 'One Up ' + when + ' (' + game.n + '×' + game.n + ') — solved in '
-      + fmtTime(game.elapsed) + '.';
+    const label = game.mode === 'practice'
+      ? game.n + '×' + game.n + ' #' + (practiceIndex(game.pid) + 1)
+      : game.date;
+    return 'I solved puzzle ' + label + ' in ' + fmtTime(game.elapsed) + ' time';
   }
 
   async function shareTime() {
@@ -1086,12 +1083,7 @@
       const name = document.createElement('span');
       name.className = 'pname';
       name.textContent = pz.n + '×' + pz.n + ' #' + (idx + 1);
-      const meta = document.createElement('span');
-      meta.className = 'pmeta';
-      const blacks = (pz.x || []).length;
-      meta.textContent = clueWord((pz.g || []).length)
-        + (blacks ? ' · ' + blacks + (blacks === 1 ? ' black cell' : ' black cells') : '');
-      info.append(name, meta);
+      info.append(name);
       const best = bestFor(pz.id);
       const run = store.get('state.practice.' + pz.id);
       const started = best === null && run && run.el > 0;

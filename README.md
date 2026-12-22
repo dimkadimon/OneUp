@@ -79,12 +79,12 @@ Switching tabs, minimising the window or hiding the browser pauses the puzzle
 automatically, so leaving the page never costs you time; resuming, restarting or
 reloading the page always brings back a working clock.
 
-Finishing opens the win panel: the time, the name box for the leaderboard, a
-**Share my time** button and **Look at the finished grid**, which tucks the panel
-into a slim bar and lets you admire the solved board. Sharing uses the system
+Finishing opens the win panel: the time, the name box for the leaderboard and a
+**Share my time** button — the solved board simply stays on screen behind it,
+and *Clear cell* greys out with nothing left to clear. Sharing uses the system
 share sheet where there is one and the clipboard everywhere else (copying
-`One Up today (6×6) — solved in 1:23.4. <link>`), and it never shares the grid
-itself.
+`I solved puzzle 2026-12-22 in 1:23.4 time <link>`), and it never shares the
+grid itself.
 
 The grid is sized to the viewport: on a phone the board, the place row and the
 hint row always fit without scrolling, with the calendar (the date and its
@@ -196,6 +196,16 @@ of them are solvable with singles alone. Clues are only revealed until the
 solution becomes unique, and `tools/trim_clues.py` then takes each puzzle back
 down to six clues wherever uniqueness and single-step solvability allow it.
 
+The **first 30 days** (2026-12-22 → 2027-01-20) are built with the practice
+generator instead — same machinery as the pool below, seeded deterministically
+per date — so the daily and the practice pool share one style. The rest of the
+calendar still comes from the pipeline above. To grow the batch later:
+
+```bash
+python3 tools/regen_dailies.py 30 2    # days to replace, workers
+python3 tools/verify.py puzzles        # all 1096 still verify
+```
+
 `tools/github-workflow-verify.yml` is a ready-made GitHub Actions workflow that
 runs both checks on every push — copy it to `.github/workflows/verify.yml` to
 enable it (this repo was pushed with a token that is not allowed to create
@@ -224,10 +234,19 @@ and the tile library.
 built for variety instead of a date. Each one starts from an empty grid: wall
 pairs go on at random (one horizontal and one vertical, splitting segments of
 equal minimum length), one row and one column are kept whole so the board always
-has a segment of length *N* — and therefore always uses the number *N* — and one
-to three black cells are punched out. Then hints are added until exactly one
-solution remains, each one cutting the solution count on the way in, and any
-hint the puzzle no longer needs is dropped again.
+has a segment of length *N* — and therefore always uses the number *N* — and
+zero to three black cells are punched out (plenty of puzzles carry none). Then
+hints are added until exactly one solution remains, each one cutting the
+solution count on the way in, and any hint the puzzle no longer needs is
+dropped again.
+
+Walls are chosen gentlest-first against a static **difficulty score**: every
+empty cell contributes the smaller of its two segment lengths — the number of
+values that cell could still take — and the cells are summed, so the higher the
+score the harder the puzzle (clue cells and black cells are not counted). A
+final hardening pass takes back any wall the hints have made redundant; a wall
+only ever shortens segments, so removing one can only raise the score, as long
+as the puzzle stays unique and still falls to singles alone.
 
 The big boards are walled lightly and hinted more: 8×8 and 9×9 stop at a much
 higher solution count, so they come out with roughly half the walls of the
@@ -235,8 +254,8 @@ higher solution count, so they come out with roughly half the walls of the
 re-solved from scratch by `tools/verify_practice.py`, which checks uniqueness,
 singles-solvability, connectivity (no pocket of the board is ever walled off),
 the absence of walled-in cells, staircases shorter than four walls, that the
-number *N* is used, that at least one black cell is present, and that every clue
-does work:
+number *N* is used, that the pool carries black cells, and that every clue does
+work (it reports the difficulty score for each puzzle):
 
 ```bash
 python3 tools/generate_practice.py puzzles/practice.json 6 606 2
@@ -283,6 +302,7 @@ tools/trim_clues.py        drops surplus clues from the shipped set
 tools/verify.py            independent verifier (uniqueness, size cycle, no
                            walled-in cells)
 tools/generate_practice.py builds the practice pool (puzzles/practice.json)
+tools/regen_dailies.py    replaces the first N dailies with practice-style ones
 tools/verify_practice.py   independent verifier for the practice pool
 tools/practice_overview.py renders every practice grid into practice_overview.html
 practice_overview.html     the review page for the practice pool
