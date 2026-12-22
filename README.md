@@ -76,7 +76,10 @@ against the rules, not compared to a stored solution).
 4. **Verification.** `tools/verify.py` re-reads the emitted JSON and re-solves
    every puzzle from scratch: exactly one solution, and reachable by pure
    propagation. It also asserts the size cycle 6, 7, 7, 8, 8, 8, 9 and that the
-   dates are consecutive. CI runs it on every push.
+   dates are consecutive. `tools/github-workflow-verify.yml` is a ready-made GitHub Actions workflow that
+does both checks on every push — copy it to `.github/workflows/verify.yml` to
+enable it (this repo was pushed with a token that is not allowed to create
+workflow files).
 
 1096 puzzles are shipped (2026-12-22 → 2029-12-21), ~113 KB total. When the
 horizon runs out, regenerate:
