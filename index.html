@@ -126,19 +126,11 @@
       <p class="status" id="submitStatus"></p>
       <div class="winrow">
         <button class="primary" id="shareBtn">Share my time</button>
-        <button id="viewGridBtn">Look at the finished grid</button>
         <button class="ghost" id="nextBtn" hidden>Next practice puzzle →</button>
       </div>
       <p class="status" id="shareStatus"></p>
     </section>
 
-    <div class="winbar" id="winBar" hidden>
-      <span>Solved in <strong id="winBarTime">0:00.0</strong></span>
-      <span class="winbarbtns">
-        <button class="ghost small" id="shareBtn2">Share</button>
-        <button class="ghost small" id="winDetailsBtn">Details</button>
-      </span>
-    </div>
   </section>
 
   <!-- --------------------------------------------------------- LEADERBOARD -->
@@ -169,12 +161,12 @@
       original game lives at
       <a href="https://www.oneuppuzzle.com/" target="_blank" rel="noopener">oneuppuzzle.com</a>.
       All credit for the puzzle itself goes to him — this site is an independent
-      daily implementation.</p>
+      fan implementation.</p>
 
       <h3>The rules</h3>
       <p>The grid is cut by walls into <strong>segments</strong>: a segment is a
       run of cells between two walls, horizontally or vertically. Every segment
-      of length <em>N</em> must contain the numbers <strong>1…N</strong>, each
+      of length <em>N</em> must contain the numbers <strong>1 to N</strong>, each
       exactly once. A lone cell is therefore a 1, a pair holds 1 and 2, a run of
       four holds 1, 2, 3 and 4 in some order.</p>
       <p>Numbers may repeat across <em>different</em> segments in the same row or
@@ -195,7 +187,7 @@
 
       <h3>Licence</h3>
       <p class="fine">MIT. One Up itself is Rodolfo Kurchan's creation; this is a
-      fan implementation with a note-taking interface and a daily schedule.</p>
+      fan implementation.</p>
     </div>
   </section>
 </main>

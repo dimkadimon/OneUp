@@ -30,7 +30,7 @@ it nicer to play on a screen:
 The grid is cut by walls into *segments* — maximal horizontal or vertical runs
 of cells.
 
-> A segment of length **N** must contain every number **1…N**, each exactly once.
+> A segment of length **N** must contain every number **1 to N**, each exactly once.
 
 So a one-cell segment is a 1, a two-cell segment holds 1 and 2 in some order, a
 run of five holds 1–5, and so on. A number may appear twice in the same row or
@@ -38,7 +38,7 @@ column as long as the two copies are in **different segments** — the walls are
 the only thing that matters.
 
 Because a cell's value can never exceed either of its segment lengths, a value
-that is too large for its segment can never be right — but every value **1…N**
+that is too large for its segment can never be right — but every value **1 to N**
 is offered in both rows anyway, so you can always write down a guess and let the
 red highlight tell you it is wrong.
 
@@ -60,15 +60,20 @@ and the keyboard does nothing on the board.
 | Toggle a pencil note | click it in the **Hints** row |
 | Clear the cell (number *and* notes) | *Clear cell*, bottom left |
 | Undo the last move | *↶ Undo*, next to *Restart* |
+| Start the puzzle again (practice only) | *Restart* — today's puzzle is one attempt |
 | Pause (hides the grid, stops the clock) | ❚❚ in the header |
 
 The timer starts with your first move and stops when the grid is finished.
 Repeating a number inside a segment (or a value too big for its segment) is
 highlighted in red immediately, with a short buzz if sound is on. Clue numbers
 are shown in amber and cannot be changed. **Notes only go on empty cells** —
-clue cells and cells that already hold a placed number take no notes, and the
-hint row greys out while one of those is selected. *Undo* walks back through
-every move, both placed numbers and notes, exactly as they were.
+clue cells and cells that already hold a placed number take no notes, the hint
+row greys out while one of those is selected, and **placing a number takes the
+notes in that cell with it**. *Undo* walks back through every move, both placed
+numbers and notes, exactly as they were.
+
+Today's puzzle is **one attempt only**: the *Restart* button is there for
+practice puzzles, never for the daily one.
 
 Switching tabs, minimising the window or hiding the browser pauses the puzzle
 automatically, so leaving the page never costs you time; resuming, restarting or
@@ -180,7 +185,7 @@ against the rules, not compared to a stored solution).
    solution — preferring large values — until the puzzle has exactly **one**
    solution, then keeps the layout only if the numbers are worth looking at
    (no grid that is mostly 1s, and a preference for grids that use the whole
-   1…N range).
+   1 to N range).
 6. **Verification.** `tools/verify.py` re-reads the emitted JSON and re-solves
    every puzzle from scratch with its clues: exactly one solution, and reachable
    by pure propagation. It also asserts the size cycle 6, 7, 7, 8, 8, 8, 9, that
@@ -216,22 +221,38 @@ and the tile library.
 ### The practice pool
 
 `puzzles/practice.json` holds 24 extra puzzles — six each of 6, 7, 8 and 9 —
-built with the same machinery as the daily set but chosen for variety instead of
-a date: at least two clues, no two picks sharing most of their wall pattern, and
-at least one puzzle per size from every clue band (2–3, 4–5, 6–7, 8+). They are
+built for variety instead of a date. Each one starts from an empty grid: wall
+pairs go on at random (one horizontal and one vertical, splitting segments of
+equal minimum length), one row and one column are kept whole so the board always
+has a segment of length *N* — and therefore always uses the number *N* — and one
+to three black cells are punched out. Then hints are added until exactly one
+solution remains, each one cutting the solution count on the way in, and any
+hint the puzzle no longer needs is dropped again.
+
+The big boards are walled lightly and hinted more: 8×8 and 9×9 stop at a much
+higher solution count, so they come out with roughly half the walls of the
+6×6/7×7 puzzles and three to six clues instead of two. Every puzzle is
 re-solved from scratch by `tools/verify_practice.py`, which checks uniqueness,
-singles-solvability, the absence of walled-in cells and that the sizes are all
-represented:
+singles-solvability, connectivity (no pocket of the board is ever walled off),
+the absence of walled-in cells, staircases shorter than four walls, that the
+number *N* is used, that at least one black cell is present, and that every clue
+does work:
 
 ```bash
 python3 tools/generate_practice.py puzzles/practice.json 6 606 2
 python3 tools/verify_practice.py
 python3 tools/practice_overview.py     # rewrites practice_overview.html
+python3 tools/daily_preview.py         # rewrites daily_preview.html
 ```
 
 [`practice_overview.html`](practice_overview.html) renders all 24 grids on one
 page — walls, black cells and clues included — so the pool can be reviewed at a
 glance (it is linked from the menu as *All grids*).
+
+[`daily_preview.html`](daily_preview.html) puts the next ten daily puzzles next
+to the same days regenerated by the practice generator — same size, same
+deterministic seed per date — so the two styles can be compared before anything
+is shipped. It is a preview page only; it changes nothing on the site.
 
 ### A note on variety
 
@@ -265,6 +286,8 @@ tools/generate_practice.py builds the practice pool (puzzles/practice.json)
 tools/verify_practice.py   independent verifier for the practice pool
 tools/practice_overview.py renders every practice grid into practice_overview.html
 practice_overview.html     the review page for the practice pool
+tools/daily_preview.py     renders the next dailies, current vs practice style
+daily_preview.html         the comparison page for the next ten dailies
 tools/tiles.json           verified tile layouts
 tools/test_engine.js       node tests for engine.js
 ```
@@ -291,5 +314,4 @@ filtering the puzzle JSON.
 ## Licence
 
 MIT — see [LICENSE](LICENSE). **One Up itself was created by Rodolfo Kurchan**;
-this is an independent fan implementation with an added note-taking interface,
-clues and a daily schedule.
+this is an independent fan implementation.

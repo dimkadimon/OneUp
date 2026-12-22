@@ -340,7 +340,8 @@
       game.values[i] = 0;
       audio.clear();
     } else {
-      game.values[i] = v;      // notes stay: they are yours to keep
+      game.values[i] = v;
+      game.notes[i] = 0;       // a placed number owns the cell: its notes go
     }
     afterMove(v);
   }
@@ -469,9 +470,7 @@
     audio.win();
     const panel = $('#winPanel');
     panel.hidden = false;
-    $('#winBar').hidden = true;
     $('#winTime').textContent = fmtTime(game.elapsed);
-    $('#winBarTime').textContent = fmtTime(game.elapsed);
     $('#nextBtn').hidden = game.mode !== 'practice';
     if (game.mode === 'practice') {
       const prev = bestFor(game.pid);
@@ -558,15 +557,6 @@
     if (!el) return;
     el.textContent = message;
     setTimeout(() => { if (el.textContent === message) el.textContent = ''; }, 2600);
-  }
-
-  function showFinishedGrid(show) {
-    $('#winPanel').hidden = show;
-    $('#winBar').hidden = !show;
-    if (show) {
-      $('#winBarTime').textContent = fmtTime(game.elapsed);
-      $('#board').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
   }
 
   /* -------------------------------------------------------------- leaderboard */
@@ -926,9 +916,9 @@
       $('#dateLabel').title = 'Click to go to today';
     }
     $('#sizeLabel').textContent = puzzle.n + '×' + puzzle.n;
+    $('#restartBtn').hidden = game.mode === 'daily';   // today's puzzle: one go
     applyClueChip();
     $('#winPanel').hidden = true;
-    $('#winBar').hidden = true;
     $('#submitBox').hidden = true;
     setSubmitStatus('');
     $('#pauseOverlay').hidden = true;
@@ -951,7 +941,6 @@
       const best = store.get('pb.' + game.pid);
       $('#winPanel').hidden = false;
       $('#winTime').textContent = fmtTime(game.elapsed);
-      $('#winBarTime').textContent = fmtTime(game.elapsed);
       $('#nextBtn').hidden = game.mode !== 'practice';
       if (game.mode === 'practice') {
         $('#submitBox').hidden = true;
@@ -1004,11 +993,6 @@
 
   const clueWord = (c) => c + (c === 1 ? ' clue' : ' clues');
 
-  /** Rough label for the practice list: more clues means an easier start. */
-  const difficultyOf = (pz) => {
-    const clues = (pz.g || []).length;
-    return clues >= 6 ? 'gentle' : clues >= 3 ? 'medium' : 'tricky';
-  };
 
   /** Best time saved on this device for one practice puzzle. */
   /** Best time for one practice puzzle, or null when it has not been solved. */
@@ -1106,13 +1090,14 @@
       meta.className = 'pmeta';
       const blacks = (pz.x || []).length;
       meta.textContent = clueWord((pz.g || []).length)
-        + (blacks ? ' · ' + blacks + (blacks === 1 ? ' black cell' : ' black cells') : '')
-        + ' · ' + difficultyOf(pz);
+        + (blacks ? ' · ' + blacks + (blacks === 1 ? ' black cell' : ' black cells') : '');
       info.append(name, meta);
       const best = bestFor(pz.id);
+      const run = store.get('state.practice.' + pz.id);
+      const started = best === null && run && run.el > 0;
       const pb = document.createElement('span');
-      pb.className = 'pbest ' + (best === null ? 'fresh' : 'done');
-      pb.textContent = best === null ? 'Play' : fmtTime(best);
+      pb.className = 'pbest ' + (best === null ? (started ? 'started' : 'fresh') : 'done');
+      pb.textContent = best !== null ? fmtTime(best) : (started ? 'Continue' : 'Play');
       row.append(info, pb);
       row.addEventListener('click', () => { playPractice(pz.id); });
       list.appendChild(row);
@@ -1171,12 +1156,12 @@
     $('#clearBtn').addEventListener('click', () => { clearCell(); });
     $('#undoBtn').addEventListener('click', undo);
     $('#restartBtn').addEventListener('click', () => {
+      if (game.mode === 'daily') return;          // one attempt at today's puzzle
       if (!confirm('Restart this puzzle? Your progress and time will be lost.')) return;
       store.del(stateKey());
       if (game.mode === 'daily') store.del('submitted.' + game.date);
       game.elapsed = 0; game.running = false; game.startTs = 0;
       game.solved = false; game.submitted = false; game.paused = false;
-      $('#winBar').hidden = true;
       game.values = new Int16Array(game.n * game.n);
       game.notes = new Int16Array(game.n * game.n);
       game.history = [];
@@ -1222,9 +1207,6 @@
     $('#lbRefresh').addEventListener('click', refreshLB);
     $('#submitBtn').addEventListener('click', submitScore);
     $('#shareBtn').addEventListener('click', shareTime);
-    $('#shareBtn2').addEventListener('click', shareTime);
-    $('#viewGridBtn').addEventListener('click', () => showFinishedGrid(true));
-    $('#winDetailsBtn').addEventListener('click', () => showFinishedGrid(false));
 
     const stored = store.get('name', '');
     if (stored) { $('#nameInput').value = stored; $('#nameInput2').value = stored; }
