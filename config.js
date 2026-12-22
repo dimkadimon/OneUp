@@ -25,5 +25,6 @@ window.ONEUP_CONFIG = {
     shards: 6,                     // how many keys one day's scores are split over
     maxPerDay: 90
   },
-  repo: "https://github.com/dimkadimon/OneUp"
+  repo: "https://github.com/dimkadimon/OneUp",
+  site: "https://dimkadimon.github.io/OneUp/"   // used by the share button
 };

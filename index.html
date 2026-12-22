@@ -28,7 +28,6 @@
 
   <div class="tools">
     <span class="timer" id="timer" aria-live="off">0:00.0</span>
-    <button class="icon" id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button class="icon" id="pauseBtn" title="Pause — hides the grid (P)" aria-label="Pause">
       <span id="pauseIcon">❚❚</span>
     </button>
@@ -71,9 +70,11 @@
       </div>
 
       <div class="undobar">
-        <button id="clearBtn" title="Clear the cell (Backspace)">Clear cell</button>
-        <button id="modeBtn" class="mode" title="What the number keys on your keyboard do">Typing: place</button>
-        <button id="restartBtn" class="ghost right" title="Start this puzzle again">Restart</button>
+        <button id="clearBtn" title="Clear the number and notes in the selected cell">Clear cell</button>
+        <span class="rightgroup">
+          <button id="undoBtn" title="Undo the last number or note">↶ Undo</button>
+          <button id="restartBtn" class="ghost" title="Start this puzzle again">Restart</button>
+        </span>
       </div>
     </div>
 
@@ -91,7 +92,19 @@
         <button id="submitBtn" class="primary">Add my time to the leaderboard</button>
       </div>
       <p class="status" id="submitStatus"></p>
+      <div class="winrow">
+        <button class="primary" id="shareBtn">Share my time</button>
+        <button id="viewGridBtn">Look at the finished grid</button>
+      </div>
     </section>
+
+    <div class="winbar" id="winBar" hidden>
+      <span>Solved in <strong id="winBarTime">0:00.0</strong></span>
+      <span class="winbarbtns">
+        <button class="ghost small" id="shareBtn2">Share</button>
+        <button class="ghost small" id="winDetailsBtn">Details</button>
+      </span>
+    </div>
   </section>
 
   <!-- --------------------------------------------------------- LEADERBOARD -->
@@ -138,24 +151,13 @@
       few puzzles use them, and every grid is generated so that no cell is
       simply walled in on all four sides — that would always be a free 1.</p>
 
-      <h3>What is different here</h3>
-      <p><strong>Two number rows.</strong> One row <em>places</em> a number in
-      the selected cell, the other adds small <em>pencil notes</em> — candidate
-      numbers you can jot down and change your mind about. Keeping the two rows
-      separate means you never have to switch modes to think on paper.</p>
-      <p><strong>Every puzzle has exactly one solution</strong>, and puzzles give
-      you a few numbers to start from, so walls, black cells and givens work
-      together. Grid size cycles 6, 7, 7, 8, 8, 8, 9.</p>
-      <p><strong>The daily puzzle is generated offline and verified</strong>:
-      every one of the shipped puzzles was re-solved from scratch to prove it has
-      a single solution. Times and puzzles are in the
-      <a href="https://github.com/dimkadimon/OneUp" id="repoLink" target="_blank" rel="noopener">source repository</a>.</p>
-
-      <h3>Keys</h3>
-      <p class="keys-help">Numbers place a value · <kbd>Shift</kbd>+number toggles a
-      note · <kbd>N</kbd> switches what plain numbers do · arrow keys move ·
-      <kbd>Backspace</kbd> or <kbd>0</kbd> clears the cell · <kbd>Ctrl</kbd>+<kbd>Z</kbd>
-      undoes · <kbd>P</kbd> pauses.</p>
+      <figure class="example">
+        <img src="about-example.svg" alt="A small One Up grid: walls, a black cell, a clue number and pencil notes">
+        <figcaption>An example. Thick lines are walls, the dark square is a black
+        cell, amber numbers are clues (they cannot be changed), the small blue
+        numbers are pencil notes and the dark number is one you have
+        placed.</figcaption>
+      </figure>
 
       <h3>Licence</h3>
       <p class="fine">MIT. One Up itself is Rodolfo Kurchan's creation; this is a

@@ -1,22 +1,26 @@
 # One Up — daily puzzle
 
 A browser game based on **One Up**, the puzzle by **Rodolfo Kurchan**
-([oneuppuzzle.com](https://www.oneuppuzzle.com/)), with three additions that make
+([oneuppuzzle.com](https://www.oneuppuzzle.com/)), with a few additions that make
 it nicer to play on a screen:
 
+* **click / tap only** — no keyboard play and no typing mode, so the same hands
+  work on a laptop and a phone;
 * **two number rows**, stacked one above the other — the top row *places* a
   number in the selected cell, the bottom row adds small **pencil notes
   (hints)**. No mode switching, no leaving the row you are already using;
 * **clue numbers** — every puzzle starts with a few numbers already on the grid,
   so walls and givens work together, and **black cells** — solid squares that
   hold no number and act as walls;
-* **undo**, a **global leaderboard**, a **pause** that hides the grid, sounds,
-  and a layout that keeps the whole grid plus both number rows on screen.
+* **undo next to Restart**, a **global leaderboard**, a **pause** that hides the
+  grid, sounds, a **share** button when you finish, and a layout that keeps the
+  whole grid plus both number rows on screen.
 
 * Play: **https://dimkadimon.github.io/OneUp/** — no login, no install.
 * One puzzle per day, always with **exactly one solution**.
 * Grid size cycles **6, 7, 7, 8, 8, 8, 9** and repeats.
 * Finish it, type your name, and your time appears on the **global leaderboard**.
+  Or just hit **Share my time** — it shares the time, never the grid.
 
 ## The rules
 
@@ -43,23 +47,36 @@ either merges it into a longer segment or turns it into a black cell.
 
 ## Playing
 
-| Action | Mouse / touch | Keyboard |
-| --- | --- | --- |
-| Select a cell | tap it | arrow keys |
-| Place a number | tap it in the **Place** row | `1`…`9` |
-| Toggle a pencil note | tap it in the **Hints** row | `Shift`+`1`…`9` (or `N` to switch what plain digits do) |
-| Clear the cell (number *and* notes) | *Clear cell* | `Backspace` / `0` |
-| Undo | ↶ in the header | `Ctrl`/`Cmd`+`Z` |
-| Pause (hides the grid, stops the clock) | ❚❚ in the header | `P` |
+Everything is a click or a tap — the game is played with the mouse or a finger,
+and the keyboard does nothing on the board.
+
+| Action | How |
+| --- | --- |
+| Select a cell | click / tap it |
+| Place a number | click it in the **Place** row |
+| Toggle a pencil note | click it in the **Hints** row |
+| Clear the cell (number *and* notes) | *Clear cell*, bottom left |
+| Undo the last move | *↶ Undo*, next to *Restart* |
+| Pause (hides the grid, stops the clock) | ❚❚ in the header |
 
 The timer starts with your first move and stops when the grid is finished.
 Repeating a number inside a segment (or a value too big for its segment) is
 highlighted in red immediately, with a short buzz if sound is on. Clue numbers
-are shown in amber and cannot be changed — though you can still pencil notes on
-top of them (the notes sit in a small strip above the number). Notes are kept
-when you place a number, so you can change your mind, and *undo* walks back
-through every move. Switching tabs or hiding the browser pauses the puzzle
-automatically, so leaving the page never costs you time.
+are shown in amber and cannot be changed. **Notes only go on empty cells** —
+clue cells and cells that already hold a placed number take no notes, and the
+hint row greys out while one of those is selected. *Undo* walks back through
+every move, both placed numbers and notes, exactly as they were.
+
+Switching tabs, minimising the window or hiding the browser pauses the puzzle
+automatically, so leaving the page never costs you time; resuming, restarting or
+reloading the page always brings back a working clock.
+
+Finishing opens the win panel: the time, the name box for the leaderboard, a
+**Share my time** button and **Look at the finished grid**, which tucks the panel
+into a slim bar and lets you admire the solved board. Sharing uses the system
+share sheet where there is one and the clipboard everywhere else (copying
+`One Up today (6×6) — solved in 1:23.4. <link>`), and it never shares the grid
+itself.
 
 The grid is sized to the viewport: on a phone the board, the place row and the
 hint row always fit without scrolling, with the calendar (the date and its
@@ -69,7 +86,8 @@ arrows) kept in the header.
 
 * **Play** — the board, the two number rows and the win panel.
 * **Leaderboard** — today's fastest solvers (and the name saved on your device).
-* **About** — the rules, the credit for the original game and the keyboard help.
+* **About** — the rules, a small picture of an annotated board, and the credit
+  for the original game.
 
 ## Sounds
 
@@ -187,6 +205,7 @@ five black cells.
 
 ```
 index.html, style.css      the game page (light theme, three tabs)
+about-example.svg          the annotated 4×4 board shown in the About tab
 app.js                     game shell: board, two number rows, timer, pause,
                            sounds, leaderboard, win flow
 engine.js                  pure rules: segments, conflicts, win detection

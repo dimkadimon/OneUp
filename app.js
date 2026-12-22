@@ -128,7 +128,7 @@
   const game = {
     date: '', puzzle: null, n: 0, geo: null, cells: [],
     values: null, notes: null, givens: null, blocked: null, history: [],
-    sel: -1, noteMode: false,
+    sel: -1,
     elapsed: 0, running: false, startTs: 0, solved: false,
     paused: false, isToday: false, submitted: false
   };
@@ -311,7 +311,8 @@
 
   function toggleNote(v) {
     const i = game.sel;
-    if (!editable(i)) return;      // notes work on clues and filled cells too
+    // notes live on empty cells only: a clue or a placed number owns the cell
+    if (!editable(i) || isClue(i) || game.values[i]) return;
     startTimer();
     pushUndo();
     const on = !((game.notes[i] >> v) & 1);
@@ -344,27 +345,11 @@
     if (E.isSolved(game.geo, game.values)) win();
   }
 
-  function moveSelection(key) {
-    const n = game.n;
-    let i = game.sel < 0 ? 0 : game.sel;
-    let r = Math.floor(i / n), c = i % n;
-    const step = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[key];
-    if (!step) return;
-    // step over black cells so the selection never lands on one
-    for (let k = 0; k < n; k++) {
-      r = Math.min(n - 1, Math.max(0, r + step[0]));
-      c = Math.min(n - 1, Math.max(0, c + step[1]));
-      if (!game.blocked[r * n + c]) break;
-    }
-    select(r * n + c);
-  }
-
   /* ----------------------------------------------------------------- render */
   function render() {
     const n = game.n;
     if (!game.geo) return;
     const bad = E.conflicts(game.geo, game.values);
-    const selVal = game.sel >= 0 ? game.values[game.sel] : 0;
     for (let i = 0; i < n * n; i++) {
       const cell = game.cells[i];
       if (!cell || (game.blocked && game.blocked[i])) continue;
@@ -373,7 +358,6 @@
       cell.classList.toggle('given', isClue(i));
       cell.classList.toggle('bad', bad.has(i));
       cell.classList.toggle('hasval', !!v);
-      cell.classList.toggle('same', !!selVal && v === selVal && i !== game.sel);
       cell.firstChild.textContent = v ? String(v) : '';
       const notesEl = cell.lastChild;
       for (let k = 1; k <= n; k++) {
@@ -383,22 +367,20 @@
     $('#undoBtn').disabled = !game.history.length;
     renderPads();
     updateTimer();
-    updateModeBtn();
   }
 
   function renderPads() {
-    const current = game.sel >= 0 ? game.values[game.sel] : 0;
+    const i = game.sel;
+    const current = i >= 0 ? game.values[i] : 0;
     const locked = game.solved || game.paused;
+    const clue = isClue(i);
+    // a cell that already holds a number (or is black) takes no notes
+    const canNote = editable(i) && !clue && !current;
     $$('#placeKeys .key').forEach((b, idx) => {
       b.classList.toggle('active', idx + 1 === current);
-      b.disabled = locked;
+      b.disabled = locked || clue;
     });
-    $$('#noteKeys .key').forEach((b) => { b.disabled = locked; });
-  }
-
-  function updateModeBtn() {
-    $('#modeBtn').textContent = 'Typing: ' + (game.noteMode ? 'notes' : 'place');
-    $('#modeBtn').classList.toggle('noteson', game.noteMode);
+    $$('#noteKeys .key').forEach((b) => { b.disabled = locked || !canNote; });
   }
 
   const fmtTime = (ms) => {
@@ -431,6 +413,8 @@
       board.classList.remove('hidden-grid');
       overlay.hidden = true;
       $('#pauseIcon').textContent = '❚❚';
+      // a puzzle that is already under way keeps counting straight away
+      if (!game.solved && game.elapsed > 0) startTimer();
       audio.resumeSound();
     }
     save();
@@ -449,7 +433,9 @@
     audio.win();
     const panel = $('#winPanel');
     panel.hidden = false;
+    $('#winBar').hidden = true;
     $('#winTime').textContent = fmtTime(game.elapsed);
+    $('#winBarTime').textContent = fmtTime(game.elapsed);
     $('#submitBox').hidden = !game.isToday;
     if (!game.isToday) {
       setSubmitStatus('Practice puzzle — times are only recorded for today\'s puzzle.');
@@ -469,6 +455,60 @@
   }
 
   function setSubmitStatus(text) { $('#submitStatus').textContent = text || ''; }
+
+  /** Text shared with friends: the time, never the grid. */
+  function shareText() {
+    const when = game.isToday ? 'today' : 'the ' + game.date + ' puzzle';
+    return 'One Up ' + when + ' (' + game.n + '×' + game.n + ') — solved in '
+      + fmtTime(game.elapsed) + '.';
+  }
+
+  async function shareTime() {
+    const text = shareText();
+    const url = CFG.site || 'https://dimkadimon.github.io/OneUp/';
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'One Up', text: text, url: url });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;   // user closed the sheet
+    }
+    const payload = text + ' ' + url;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(payload);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = payload;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      flashShare('Copied to the clipboard');
+    } catch (e) {
+      flashShare(payload);
+    }
+  }
+
+  function flashShare(message) {
+    const el = $('#shareStatus');
+    if (!el) return;
+    el.textContent = message;
+    setTimeout(() => { if (el.textContent === message) el.textContent = ''; }, 2600);
+  }
+
+  function showFinishedGrid(show) {
+    $('#winPanel').hidden = show;
+    $('#winBar').hidden = !show;
+    if (show) {
+      $('#winBarTime').textContent = fmtTime(game.elapsed);
+      $('#board').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
 
   /* -------------------------------------------------------------- leaderboard */
   const lb = (function () {
@@ -798,6 +838,10 @@
     $('#board').classList.remove('hidden-grid');
 
     const restored = restore();
+    if (restored && !game.solved && game.elapsed > 0) {
+      game.running = true;
+      game.startTs = Date.now();
+    }
     buildBoard();
     buildPads();
     if (!restored || !game.solved) {
@@ -850,13 +894,13 @@
     $('#resumeBtn').addEventListener('click', () => setPaused(false));
     $('#clearBtn').addEventListener('click', () => { clearCell(); });
     $('#undoBtn').addEventListener('click', undo);
-    $('#modeBtn').addEventListener('click', () => { game.noteMode = !game.noteMode; render(); });
     $('#restartBtn').addEventListener('click', () => {
       if (!confirm('Restart this puzzle? Your progress and time will be lost.')) return;
       store.del(stateKey());
       store.del('submitted.' + game.date);
       game.elapsed = 0; game.running = false; game.startTs = 0;
       game.solved = false; game.submitted = false; game.paused = false;
+      $('#winBar').hidden = true;
       game.values = new Int16Array(game.n * game.n);
       game.notes = new Int16Array(game.n * game.n);
       game.history = [];
@@ -881,6 +925,10 @@
     $('#todayBtn').addEventListener('click', () => startDay(todayStr()).catch(() => {}));
     $('#lbRefresh').addEventListener('click', refreshLB);
     $('#submitBtn').addEventListener('click', submitScore);
+    $('#shareBtn').addEventListener('click', shareTime);
+    $('#shareBtn2').addEventListener('click', shareTime);
+    $('#viewGridBtn').addEventListener('click', () => showFinishedGrid(true));
+    $('#winDetailsBtn').addEventListener('click', () => showFinishedGrid(false));
 
     const stored = store.get('name', '');
     if (stored) { $('#nameInput').value = stored; $('#nameInput2').value = stored; }
@@ -900,32 +948,8 @@
         if (e.key === 'Enter') { e.preventDefault(); if (sel === '#nameInput') submitScore(); else el.blur(); }
       });
     });
-    $('#repoLink').href = CFG.repo || 'https://github.com/dimkadimon/OneUp';
-
-    window.addEventListener('keydown', (e) => {
-      if (e.target && /^(input|textarea)$/i.test(e.target.tagName)) return;
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) {
-        e.preventDefault();
-        undo();
-        return;
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'p' || e.key === 'P') { e.preventDefault(); togglePause(); return; }
-      if (game.paused) return;
-      if (e.key === 'Escape') { selectTab('play'); return; }
-      if (/^[1-9]$/.test(e.key)) {
-        const v = Number(e.key);
-        if (v <= game.n) {
-          e.preventDefault();
-          audio.unlock();
-          if (e.shiftKey || game.noteMode) toggleNote(v); else place(v);
-        }
-        return;
-      }
-      if (e.key === '0' || e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); clearCell(); return; }
-      if (e.key.indexOf('Arrow') === 0) { e.preventDefault(); moveSelection(e.key); return; }
-      if (e.key === 'n' || e.key === 'N') { game.noteMode = !game.noteMode; render(); }
-    });
+    const repoLink = $('#repoLink');
+    if (repoLink) repoLink.href = CFG.repo || 'https://github.com/dimkadimon/OneUp';
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && game.running && !game.solved && !game.paused) setPaused(true);
