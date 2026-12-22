@@ -42,22 +42,37 @@ a value that is too big for its segment) is highlighted in red immediately.
 
 ## Leaderboard
 
-Times are stored in a small free key/value store, so the leaderboard is global
-without any account for players *or* for the maintainer. A day's scores are
-spread over a handful of keys (each value there is limited to ~250 characters),
-merged on write, and deduplicated by name, keeping everyone's best time.
+Times live in **two** free, signup-free JSON stores at once:
 
-* Configuration lives in [`config.js`](config.js). Set `appKey` to `""` to run
-  the game with a device-local leaderboard only.
-* Want your own store? Ask
-  `https://keyvalue.immanuel.co/api/KeyVal/GetAppKey` for a key and paste it into
-  `config.js` — nothing else changes. Any CORS-enabled JSON store can be wired
-  into the `lb` module in `app.js` in a few lines.
-* Scores are best-effort: the write is read-merge-write, so two people finishing
-  in the same instant can occasionally lose one entry. If the store cannot be
-  reached, times are kept on the device and the panel says so.
-* Times are measured in the browser, so the leaderboard is for fun, not for
-  prizes.
+* `appKey` — a public key on [keyvalue.immanuel.co](https://keyvalue.immanuel.co),
+  where a day's scores are spread over a handful of compact keys;
+* `restId` — one shared document on
+  [api.restful-api.dev](https://restful-api.dev), holding the last ten days.
+
+Every finished time is written to both, and the panel shows the **union** of
+the two (deduplicated by name, best time kept), so a service having a bad day
+never hides or loses a score. Nothing is required from players — no account, no
+email, they just type a name. If both stores are unreachable the game says so
+and keeps the score on the device.
+
+Both ids are in [`config.js`](config.js). Set either to `""` to drop that store;
+set both to `""` for a device-local leaderboard only. To use your own stores:
+
+```bash
+# a fresh key for the sharded store
+curl https://keyvalue.immanuel.co/api/KeyVal/GetAppKey
+# a fresh shared document
+curl -X POST https://api.restful-api.dev/objects \
+     -H 'Content-Type: application/json' -d '{"name":"oneup","data":{"days":{}}}'
+```
+
+then paste the key and the returned `id` into `config.js`. Any CORS-enabled JSON
+store can be added to the `lb` provider list in `app.js` in a few lines.
+
+Caveats, in the spirit of a hobby leaderboard: writes are read-merge-write, so
+two people finishing in the same instant can occasionally lose one entry (the
+second store usually catches it); and times are measured in the browser, so the
+board is for fun rather than prizes.
 
 ## How the puzzles are made
 

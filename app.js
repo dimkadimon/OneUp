@@ -314,107 +314,170 @@
    */
   const lb = (function () {
     const cfg = CFG.leaderboard || {};
-    const APP = (cfg.appKey || '').trim();
+    const KV_APP = (cfg.appKey || '').trim();
+    const REST_ID = (cfg.restId || '').trim();
     const SHARDS = cfg.shards || 6;
     const MAXDAY = cfg.maxPerDay || 90;
     const MAXCH = 235;
-    const BASE = 'https://keyvalue.immanuel.co/api/KeyVal';
-    const enabled = !!APP && typeof fetch === 'function';
-    const EMPTY = '-';
+    const KV_BASE = 'https://keyvalue.immanuel.co/api/KeyVal';
+    const REST_BASE = 'https://api.restful-api.dev/objects';
+    const KEEP_DAYS = 10;
+    const enabled = (!!KV_APP || !!REST_ID) && typeof fetch === 'function';
 
-    const keyName = (day, k) => 'o1' + day.replace(/-/g, '') + '_' + k;
-
-    function parse(str) {
-      if (!str || str === EMPTY) return [];
-      const out = [];
-      for (const token of str.split(',')) {
-        if (!token) continue;
-        const at = token.indexOf('~');
-        if (at < 1) continue;
-        const cs = parseInt(token.slice(0, at), 36);
-        const name = token.slice(at + 1);
-        if (!name || !isFinite(cs) || cs <= 0) continue;
-        out.push({ cs, name });
-      }
-      return out;
-    }
-
+    /* ---- helpers ------------------------------------------------------- */
     function merge(entries) {
       const best = new Map();
       for (const e of entries) {
+        if (!e || !e.name || !(e.cs > 0)) continue;
         const prev = best.get(e.name);
-        if (!prev || e.cs < prev.cs) best.set(e.name, e);
+        if (!prev || e.cs < prev.cs) best.set(e.name, { cs: e.cs, name: e.name });
       }
       return Array.from(best.values()).sort((a, b) => a.cs - b.cs).slice(0, MAXDAY);
     }
 
-    function pack(entries) {
-      const shards = [];
-      let cur = '';
-      for (const e of entries) {
-        const token = e.cs.toString(36) + '~' + e.name;
-        if (cur && (cur + ',' + token).length > MAXCH) { shards.push(cur); cur = ''; }
-        if (!cur && token.length > MAXCH) continue;
-        cur = cur ? cur + ',' + token : token;
-        if (shards.length >= SHARDS - 1 && (cur.length > MAXCH * 0.999)) { shards.push(cur); cur = ''; }
+    async function retry(fn, tries) {
+      let err;
+      for (let i = 0; i < (tries || 3); i++) {
+        try { return await fn(); } catch (e) {
+          err = e;
+          await new Promise((r) => setTimeout(r, 200 * (i + 1)));
+        }
       }
-      if (cur) shards.push(cur);
-      while (shards.length < SHARDS) shards.push(EMPTY);
-      return shards.slice(0, SHARDS);
+      throw err;
     }
 
-    async function readShard(day, k) {
-      const r = await fetch(BASE + '/GetValue/' + APP + '/' + keyName(day, k), { cache: 'no-store' });
-      if (!r.ok) throw new Error('read ' + r.status);
-      const txt = await r.text();
-      try { return JSON.parse(txt) || ''; } catch (e) { return ''; }
-    }
+    /* ---- provider 1: sharded key/value keys (compact, 250 char values) -- */
+    const kv = {
+      parse(str) {
+        if (!str || str === '-') return [];
+        const out = [];
+        for (const token of str.split(',')) {
+          if (!token) continue;
+          const at = token.indexOf('~');
+          if (at < 1) continue;
+          const cs = parseInt(token.slice(0, at), 36);
+          const name = token.slice(at + 1);
+          if (name && cs > 0 && isFinite(cs)) out.push({ cs, name });
+        }
+        return out;
+      },
+      pack(entries) {
+        const shards = [];
+        let cur = '';
+        for (const e of entries) {
+          const token = e.cs.toString(36) + '~' + e.name;
+          if (token.length > MAXCH) continue;
+          if (cur && (cur + ',' + token).length > MAXCH) { shards.push(cur); cur = ''; }
+          if (shards.length >= SHARDS) break;
+          cur = cur ? cur + ',' + token : token;
+        }
+        if (cur && shards.length < SHARDS) shards.push(cur);
+        while (shards.length < SHARDS) shards.push('-');
+        return shards;
+      },
+      keyName(day, k) { return 'o1' + day.replace(/-/g, '') + '_' + k; },
+      async read(day) {
+        const raw = await Promise.all(Array.from({ length: SHARDS }, (_, k) =>
+          retry(async () => {
+            const r = await fetch(KV_BASE + '/GetValue/' + KV_APP + '/' + kv.keyName(day, k),
+              { cache: 'no-store' });
+            if (!r.ok) throw new Error('kv read ' + r.status);
+            const txt = await r.text();
+            try { return JSON.parse(txt) || ''; } catch (e) { return ''; }
+          }, 2).catch(() => null)
+        ));
+        if (raw.every((x) => x === null)) throw new Error('kv unavailable');
+        let entries = [];
+        for (const s of raw) if (s) entries = entries.concat(kv.parse(s));
+        return entries;
+      },
+      async write(day, entries) {
+        const packed = kv.pack(entries);
+        const current = await Promise.all(packed.map((_, k) =>
+          retry(async () => {
+            const r = await fetch(KV_BASE + '/GetValue/' + KV_APP + '/' + kv.keyName(day, k),
+              { cache: 'no-store' });
+            if (!r.ok) throw new Error('kv read ' + r.status);
+            const txt = await r.text();
+            try { return JSON.parse(txt) || ''; } catch (e) { return ''; }
+          }, 2).catch(() => '')
+        ));
+        await Promise.all(packed.map((value, k) => {
+          if (value === current[k]) return null;
+          return retry(async () => {
+            const r = await fetch(KV_BASE + '/UpdateValue/' + KV_APP + '/' +
+              kv.keyName(day, k) + '/' + encodeURIComponent(value), {
+              method: 'POST', body: '', cache: 'no-store',
+              headers: { 'Content-Type': 'text/plain;charset=UTF-8' }
+            });
+            if (!r.ok) throw new Error('kv write ' + r.status);
+          }, 2);
+        }));
+      }
+    };
 
-    async function writeShard(day, k, value) {
-      const url = BASE + '/UpdateValue/' + APP + '/' + keyName(day, k) + '/' +
-        encodeURIComponent(value || EMPTY);
-      const r = await fetch(url, {
-        method: 'POST',
-        body: '',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'text/plain;charset=UTF-8' }
-      });
-      if (!r.ok) throw new Error('write ' + r.status);
-      return true;
-    }
+    /* ---- provider 2: one shared JSON object (per day lists, last 10 days) */
+    const rest = {
+      async readObject() {
+        return retry(async () => {
+          const r = await fetch(REST_BASE + '/' + REST_ID, { cache: 'no-store' });
+          if (!r.ok) throw new Error('rest read ' + r.status);
+          const j = await r.json();
+          const days = (j && j.data && j.data.days) || {};
+          return days;
+        }, 3);
+      },
+      async read(day) {
+        const days = await rest.readObject();
+        const list = days[day] || [];
+        return list.filter((e) => e && e.name && e.cs > 0);
+      },
+      async write(day, entries) {
+        const days = await rest.readObject().catch(() => ({}));
+        days[day] = entries;
+        const keys = Object.keys(days).sort();
+        while (keys.length > KEEP_DAYS) delete days[keys.shift()];
+        await retry(async () => {
+          const r = await fetch(REST_BASE + '/' + REST_ID, {
+            method: 'PUT',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'oneup-leaderboard', data: { days: days } })
+          });
+          if (!r.ok) throw new Error('rest write ' + r.status);
+        }, 3);
+      }
+    };
 
-    async function readAll(day) {
-      const raw = await Promise.all(
-        Array.from({ length: SHARDS }, (_, k) => readShard(day, k).catch(() => ''))
-      );
-      return raw;
-    }
+    const providers = [];
+    if (REST_ID) providers.push(rest);
+    if (KV_APP) providers.push(kv);
 
     return {
       enabled,
       async list(day) {
         if (!enabled) throw new Error('disabled');
-        const raw = await readAll(day);
-        let entries = [];
-        for (const s of raw) entries = entries.concat(parse(s));
-        if (!entries.length && raw.every((s) => !s)) {
-          // distinguish "empty day" from "server not reachable"
-          const probe = await readShard(day, 0);
-          if (probe === null) throw new Error('unreachable');
-        }
-        return merge(entries);
+        const results = await Promise.all(
+          providers.map((p) => p.read(day).catch(() => null))
+        );
+        if (results.every((r) => r === null)) throw new Error('leaderboard unavailable');
+        let all = [];
+        for (const r of results) if (r) all = all.concat(r);
+        return merge(all);
       },
       async submit(day, name, cs) {
         if (!enabled) throw new Error('disabled');
-        const raw = await readAll(day);
-        let entries = [{ cs, name }];
-        for (const s of raw) entries = entries.concat(parse(s));
-        entries = merge(entries);
-        const shards = pack(entries);
-        await Promise.all(shards.map((value, k) =>
-          value === raw[k] ? null : writeShard(day, k, value).catch(() => null)
+        const reads = await Promise.all(
+          providers.map((p) => p.read(day).catch(() => null))
+        );
+        let all = [{ cs, name }];
+        for (const r of reads) if (r) all = all.concat(r);
+        const merged = merge(all);
+        const ok = await Promise.all(providers.map((p) =>
+          p.write(day, merged).then(() => true).catch(() => false)
         ));
-        return entries;
+        if (!ok.some(Boolean)) throw new Error('no store accepted the score');
+        return merged;
       }
     };
   })();

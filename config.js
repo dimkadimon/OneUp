@@ -1,19 +1,27 @@
 /* One Up configuration.
  *
- * The leaderboard needs a tiny shared JSON store.  By default the game uses a
- * free, signup-free key/value service; the key below is a public "app key" for
- * this game, so the leaderboard works out of the box with no account for
- * players *or* for you.
+ * The leaderboard uses two free, signup-free JSON stores at the same time: every
+ * score is written to both and the panel shows the union, so one service being
+ * down never loses a time.  Both ids below belong to this game; they are public
+ * on purpose (players never sign in, and the maintainer needs no account).
  *
- * Want your own store?  Ask https://keyvalue.immanuel.co/api/KeyVal/GetAppKey
- * for a key and paste it here (then change it in GitHub, nothing else).
+ * - appKey: a public key on https://keyvalue.immanuel.co (small sharded values)
+ * - restId: an object on https://api.restful-api.dev (one shared JSON document)
  *
- * Set appKey to "" to switch the global leaderboard off — the game then keeps
- * scores locally in the browser only.
+ * Want your own stores?  Get a key from
+ * https://keyvalue.immanuel.co/api/KeyVal/GetAppKey and create an object with
+ * `curl -X POST https://api.restful-api.dev/objects -H 'Content-Type:
+ * application/json' -d '{"name":"oneup","data":{"days":{}}}'`, then paste both
+ * here.  Set either entry to "" to switch that store off; set both to "" to keep
+ * scores on the device only.
  */
 window.ONEUP_CONFIG = {
   leaderboard: {
-    appKey: "a6b0dwwy",
+    // Two independent free stores are used at once: scores are written to both
+    // and the leaderboard shows the union, so one service being down never
+    // loses a time.  Set an entry to "" to switch that store off.
+    appKey: "a6b0dwwy",            // https://keyvalue.immanuel.co (sharded keys)
+    restId: "ff808181a2289a8e01a29b3f08132460",  // https://api.restful-api.dev object
     shards: 6,                     // how many keys one day's scores are split over
     maxPerDay: 90
   },
