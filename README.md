@@ -135,7 +135,7 @@ workflow files).
 horizon runs out, regenerate:
 
 ```bash
-python3 tools/generate_daily.py puzzles 1460 20261222   # days, first day
+python3 tools/generate_daily.py puzzles 1460 20261222   # outdir, days, seed
 python3 tools/verify.py puzzles          # must print "all ... verified"
 node tools/test_engine.js                # game-rule unit tests
 ```
