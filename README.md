@@ -95,11 +95,11 @@ every practice row shows your best time for that puzzle.
 
 ### Practice
 
-Six puzzles of every size 6×6, 7×7, 8×8 and 9×9, picked to be varied: no-clue
-openings through heavily hinted ones, grids with and without black cells, and
-wall patterns chosen to look different from one another rather than six copies
-of the same staircase. Every one is verified to have exactly one solution and to
-fall to singles alone.
+Six puzzles of every size 6×6, 7×7, 8×8 and 9×9, from a separate generator (see
+*The practice pool* below): an empty grid, walled at random, then usually only
+one to four hints until exactly one solution is left. No diagonal wall lines,
+no pocket of the board walled off from the rest, and every one falls to singles
+alone.
 
 Practice runs are **untimed for the leaderboard** — nothing is submitted
 anywhere; the clock runs as usual and your best time for that puzzle is kept on

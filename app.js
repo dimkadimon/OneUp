@@ -1041,7 +1041,6 @@
     const t = todayStr();
     const saved = store.get('state.' + t);
     const puzzle = daily.today;
-    $('#menuSub').textContent = 'A daily puzzle by Rodolfo Kurchan · ' + prettyDate(t);
 
     let sub = '';
     let go = 'Play';

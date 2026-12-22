@@ -464,7 +464,6 @@ footer a:hover { text-decoration: underline; }
 .menucard h1 {
   margin: 0; font-size: clamp(26px, 5vw, 34px); letter-spacing: -.3px;
 }
-.menusub { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
 
 .menuitem {
   margin-top: 16px; width: 100%;
