@@ -7,21 +7,34 @@
    * @param {number} n grid size
    * @param {number[]} rw rw[r] bit c set  => wall right of cell (r,c)
    * @param {number[]} bw bw[r] bit c set  => wall below cell (r,c), rows 0..n-2
+   * @param {Uint8Array|boolean[]} [blocked] blocked[i] set => black cell:
+   *        it holds no number and acts as a wall on all four sides
    */
-  function buildSegments(n, rw, bw) {
+  function buildSegments(n, rw, bw, blocked) {
     const rowSeg = [], colSeg = [], rowLen = [], colLen = [];
     for (let i = 0; i < n * n; i++) { rowSeg.push(-1); colSeg.push(-1); rowLen.push(0); colLen.push(0); }
     const rowSegments = [], colSegments = [];
+    const isBlocked = (i) => !!(blocked && blocked[i]);
 
     for (let r = 0; r < n; r++) {
       let cur = [];
       for (let c = 0; c < n; c++) {
-        cur.push(r * n + c);
-        const wall = c === n - 1 || ((rw[r] >> c) & 1) === 1;
+        const i = r * n + c;
+        if (isBlocked(i)) {
+          if (cur.length) {
+            const id = rowSegments.length;
+            rowSegments.push(cur);
+            for (const j of cur) { rowSeg[j] = id; rowLen[j] = cur.length; }
+            cur = [];
+          }
+          continue;
+        }
+        cur.push(i);
+        const wall = c === n - 1 || ((rw[r] >> c) & 1) === 1 || isBlocked(i + 1);
         if (wall) {
           const id = rowSegments.length;
           rowSegments.push(cur);
-          for (const i of cur) { rowSeg[i] = id; rowLen[i] = cur.length; }
+          for (const j of cur) { rowSeg[j] = id; rowLen[j] = cur.length; }
           cur = [];
         }
       }
@@ -29,21 +42,37 @@
     for (let c = 0; c < n; c++) {
       let cur = [];
       for (let r = 0; r < n; r++) {
-        cur.push(r * n + c);
-        const wall = r === n - 1 || ((bw[r] >> c) & 1) === 1;
+        const i = r * n + c;
+        if (isBlocked(i)) {
+          if (cur.length) {
+            const id = colSegments.length;
+            colSegments.push(cur);
+            for (const j of cur) { colSeg[j] = id; colLen[j] = cur.length; }
+            cur = [];
+          }
+          continue;
+        }
+        cur.push(i);
+        const wall = r === n - 1 || ((bw[r] >> c) & 1) === 1 || isBlocked(i + n);
         if (wall) {
           const id = colSegments.length;
           colSegments.push(cur);
-          for (const i of cur) { colSeg[i] = id; colLen[i] = cur.length; }
+          for (const j of cur) { colSeg[j] = id; colLen[j] = cur.length; }
           cur = [];
         }
       }
     }
-    return { n, rowSeg, colSeg, rowLen, colLen, rowSegments, colSegments };
+    return { n, rowSeg, colSeg, rowLen, colLen, rowSegments, colSegments, blocked: blocked || null };
+  }
+
+  /** True when cell i is a black cell (never holds a number). */
+  function isBlocked(geo, i) {
+    return !!(geo && geo.blocked && geo.blocked[i]);
   }
 
   /** Largest value a cell may hold: it must fit both of its segments. */
   function maxValue(geo, i) {
+    if (isBlocked(geo, i)) return 0;
     return Math.min(geo.rowLen[i], geo.colLen[i]);
   }
 
@@ -73,7 +102,10 @@
 
   /** True when every cell is filled and nothing conflicts. */
   function isSolved(geo, values) {
-    for (let i = 0; i < geo.n * geo.n; i++) if (!values[i]) return false;
+    for (let i = 0; i < geo.n * geo.n; i++) {
+      if (isBlocked(geo, i)) continue;
+      if (!values[i]) return false;
+    }
     return conflicts(geo, values).size === 0;
   }
 
@@ -88,7 +120,7 @@
     return out;
   }
 
-  const api = { buildSegments, maxValue, conflicts, isSolved, allowedValues };
+  const api = { buildSegments, maxValue, isBlocked, conflicts, isSolved, allowedValues };
 
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.OneUpEngine = api;

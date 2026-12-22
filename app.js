@@ -93,6 +93,7 @@
              { type: 'sine', gain: on_ ? 0.075 : 0.05 });
       },
       error() { blip(150, 0.14, { type: 'square', gain: 0.07, slideTo: 110 }); },
+      undo() { blip(440, 0.07, { type: 'triangle', gain: 0.11, slideTo: 330 }); },
       pause() { blip(330, 0.1, { type: 'sine', gain: 0.1, slideTo: 220 }); },
       resumeSound() { blip(330, 0.1, { type: 'sine', gain: 0.1, slideTo: 440 }); },
       win() {
@@ -126,7 +127,7 @@
   /* ------------------------------------------------------------------- game */
   const game = {
     date: '', puzzle: null, n: 0, geo: null, cells: [],
-    values: null, notes: null, givens: null,
+    values: null, notes: null, givens: null, blocked: null, history: [],
     sel: -1, noteMode: false,
     elapsed: 0, running: false, startTs: 0, solved: false,
     paused: false, isToday: false, submitted: false
@@ -171,19 +172,23 @@
         cell.setAttribute('role', 'gridcell');
         if (c < n - 1 && ((game.puzzle.rw[r] >> c) & 1)) cell.classList.add('wr');
         if (r < n - 1 && ((game.puzzle.bw[r] >> c) & 1)) cell.classList.add('wb');
+        if (game.blocked[i]) {
+          cell.classList.add('blk');
+          cell.setAttribute('aria-label', 'black cell');
+        } else {
+          const val = document.createElement('div');
+          val.className = 'val';
+          cell.appendChild(val);
 
-        const val = document.createElement('div');
-        val.className = 'val';
-        cell.appendChild(val);
-
-        const notes = document.createElement('div');
-        notes.className = 'notes';
-        for (let v = 1; v <= n; v++) notes.appendChild(document.createElement('span'));
-        cell.appendChild(notes);
+          const notes = document.createElement('div');
+          notes.className = 'notes';
+          for (let v = 1; v <= n; v++) notes.appendChild(document.createElement('span'));
+          cell.appendChild(notes);
+        }
 
         cell.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
-          if (game.paused) return;
+          if (game.paused || game.blocked[i]) return;
           select(i);
         });
         board.appendChild(cell);
@@ -214,11 +219,32 @@
     });
   }
 
+  function viewportHeight() {
+    if (window.visualViewport && window.visualViewport.height) return window.visualViewport.height;
+    return window.innerHeight || 800;
+  }
+
+  /** Size the board so the grid and both number rows fit without scrolling. */
   function sizeBoard() {
     const board = $('#board');
-    if (!board || !game.n) return;
-    const w = board.clientWidth || board.getBoundingClientRect().width || 320;
-    board.style.setProperty('--cellpx', (w / game.n) + 'px');
+    const wrap = $('#boardWrap');
+    const gameEl = $('#game');
+    if (!board || !wrap || !gameEl || !game.n) return;
+
+    const wrapStyle = getComputedStyle(gameEl);
+    const gap = parseFloat(wrapStyle.rowGap || wrapStyle.gap || '8') || 8;
+    let below = 0;
+    for (const el of gameEl.children) {
+      if (el === wrap || el.hidden) continue;
+      below += el.getBoundingClientRect().height + gap;
+    }
+    const wrapTop = Math.max(0, wrap.getBoundingClientRect().top);
+    const available = viewportHeight() - wrapTop - below - 12;
+    const width = wrap.clientWidth || wrap.getBoundingClientRect().width || 320;
+    const size = Math.max(180, Math.floor(Math.min(width, available, 620)));
+    board.style.width = size + 'px';
+    board.style.height = size + 'px';
+    board.style.setProperty('--cellpx', (size / game.n) + 'px');
   }
 
   function select(i) {
@@ -244,48 +270,64 @@
   }
 
   function editable(i) {
-    return !game.solved && !game.paused && i >= 0 && !(game.givens && game.givens[i]);
+    return !game.solved && !game.paused && i >= 0
+      && !(game.blocked && game.blocked[i]);
+  }
+
+  /** True when cell i holds a number the player cannot change (a clue). */
+  function isClue(i) {
+    return !!(game.givens && game.givens[i]);
+  }
+
+  function pushUndo() {
+    game.history.push({ v: Array.from(game.values), nt: Array.from(game.notes) });
+    if (game.history.length > 200) game.history.shift();
+  }
+
+  function undo() {
+    if (game.paused || game.solved) return;
+    const snap = game.history.pop();
+    if (!snap) return;
+    game.values = Int16Array.from(snap.v);
+    game.notes = Int16Array.from(snap.nt);
+    audio.undo();
+    save();
+    render();
   }
 
   function place(v) {
     const i = game.sel;
-    if (!editable(i)) return;
+    if (!editable(i) || isClue(i)) return;
     startTimer();
+    pushUndo();
     if (game.values[i] === v) {
       game.values[i] = 0;
       audio.clear();
     } else {
-      game.values[i] = v;
-      game.notes[i] = 0;
+      game.values[i] = v;      // notes stay: they are yours to keep
     }
     afterMove(v);
   }
 
   function toggleNote(v) {
     const i = game.sel;
-    if (!editable(i) || game.values[i]) return;
+    if (!editable(i)) return;      // notes work on clues and filled cells too
     startTimer();
+    pushUndo();
     const on = !((game.notes[i] >> v) & 1);
     game.notes[i] ^= (1 << v);
     afterMove(0, on, v);
   }
 
+  /** One button clears everything the player put in the cell. */
   function clearCell() {
     const i = game.sel;
     if (!editable(i)) return;
-    if (!game.values[i] && !game.notes[i]) return;
+    const hasValue = !isClue(i) && game.values[i];
+    if (!hasValue && !game.notes[i]) return;
     startTimer();
-    game.values[i] = 0;
-    game.notes[i] = 0;
-    audio.clear();
-    afterMove();
-  }
-
-  function clearNotes() {
-    const i = game.sel;
-    if (!editable(i)) return;
-    if (!game.notes[i]) return;
-    startTimer();
+    pushUndo();
+    if (!isClue(i)) game.values[i] = 0;
     game.notes[i] = 0;
     audio.clear();
     afterMove();
@@ -306,10 +348,14 @@
     const n = game.n;
     let i = game.sel < 0 ? 0 : game.sel;
     let r = Math.floor(i / n), c = i % n;
-    if (key === 'ArrowLeft') c = Math.max(0, c - 1);
-    if (key === 'ArrowRight') c = Math.min(n - 1, c + 1);
-    if (key === 'ArrowUp') r = Math.max(0, r - 1);
-    if (key === 'ArrowDown') r = Math.min(n - 1, r + 1);
+    const step = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[key];
+    if (!step) return;
+    // step over black cells so the selection never lands on one
+    for (let k = 0; k < n; k++) {
+      r = Math.min(n - 1, Math.max(0, r + step[0]));
+      c = Math.min(n - 1, Math.max(0, c + step[1]));
+      if (!game.blocked[r * n + c]) break;
+    }
     select(r * n + c);
   }
 
@@ -321,23 +367,20 @@
     const selVal = game.sel >= 0 ? game.values[game.sel] : 0;
     for (let i = 0; i < n * n; i++) {
       const cell = game.cells[i];
-      if (!cell) continue;
+      if (!cell || (game.blocked && game.blocked[i])) continue;
       const v = game.values[i];
       cell.classList.toggle('sel', i === game.sel);
-      cell.classList.toggle('given', !!(game.givens && game.givens[i]));
+      cell.classList.toggle('given', isClue(i));
       cell.classList.toggle('bad', bad.has(i));
+      cell.classList.toggle('hasval', !!v);
       cell.classList.toggle('same', !!selVal && v === selVal && i !== game.sel);
       cell.firstChild.textContent = v ? String(v) : '';
       const notesEl = cell.lastChild;
-      if (v) {
-        notesEl.style.display = 'none';
-      } else {
-        notesEl.style.display = '';
-        for (let k = 1; k <= n; k++) {
-          notesEl.children[k - 1].textContent = ((game.notes[i] >> k) & 1) ? String(k) : '';
-        }
+      for (let k = 1; k <= n; k++) {
+        notesEl.children[k - 1].textContent = ((game.notes[i] >> k) & 1) ? String(k) : '';
       }
     }
+    $('#undoBtn').disabled = !game.history.length;
     renderPads();
     updateTimer();
     updateModeBtn();
@@ -400,6 +443,7 @@
   function win() {
     stopTimer();
     game.solved = true;
+    game.notes = new Int16Array(game.n * game.n);   // tidy the board on a win
     save();
     render();
     audio.win();
@@ -722,7 +766,9 @@
     game.date = dateStr;
     game.n = puzzle.n;
     game.isToday = dateStr === todayStr();
-    game.geo = E.buildSegments(puzzle.n, puzzle.rw, puzzle.bw);
+    game.blocked = new Uint8Array(puzzle.n * puzzle.n);
+    (puzzle.x || []).forEach(([r, c]) => { game.blocked[r * puzzle.n + c] = 1; });
+    game.geo = E.buildSegments(puzzle.n, puzzle.rw, puzzle.bw, game.blocked);
     game.sel = -1;
     game.elapsed = 0;
     game.running = false;
@@ -739,6 +785,7 @@
       game.values[i] = v;
       game.givens[i] = 1;
     });
+    game.history = [];
 
     $('#dateLabel').textContent = dateStr;
     $('#sizeLabel').textContent = puzzle.n + '×' + puzzle.n;
@@ -755,7 +802,7 @@
     buildPads();
     if (!restored || !game.solved) {
       for (let i = 0; i < puzzle.n * puzzle.n; i++) {
-        if (!game.givens[i] && !game.values[i]) { game.sel = i; break; }
+        if (!game.givens[i] && !game.values[i] && !game.blocked[i]) { game.sel = i; break; }
       }
     }
     if (restored && game.solved) {
@@ -801,8 +848,8 @@
     });
     $('#pauseBtn').addEventListener('click', togglePause);
     $('#resumeBtn').addEventListener('click', () => setPaused(false));
-    $('#clearCellBtn').addEventListener('click', () => { clearCell(); });
-    $('#clearNotesBtn').addEventListener('click', () => { clearNotes(); });
+    $('#clearBtn').addEventListener('click', () => { clearCell(); });
+    $('#undoBtn').addEventListener('click', undo);
     $('#modeBtn').addEventListener('click', () => { game.noteMode = !game.noteMode; render(); });
     $('#restartBtn').addEventListener('click', () => {
       if (!confirm('Restart this puzzle? Your progress and time will be lost.')) return;
@@ -812,8 +859,12 @@
       game.solved = false; game.submitted = false; game.paused = false;
       game.values = new Int16Array(game.n * game.n);
       game.notes = new Int16Array(game.n * game.n);
+      game.history = [];
       game.sel = -1;
       (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
+      for (let i = 0; i < game.n * game.n; i++) {
+        if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
+      }
       $('#winPanel').hidden = true;
       $('#pauseOverlay').hidden = true;
       $('#board').classList.remove('hidden-grid');
@@ -821,6 +872,10 @@
       setSubmitStatus('');
       render();
     });
+    $('#dateLabel').addEventListener('click', () => {
+      if (game.date !== todayStr()) startDay(todayStr()).catch(() => {});
+    });
+    $('#dateLabel').title = 'Click to go to today';
     $('#prevDay').addEventListener('click', () => startDay(addDays(game.date, -1)).catch(() => {}));
     $('#nextDay').addEventListener('click', () => startDay(addDays(game.date, 1)).catch(() => {}));
     $('#todayBtn').addEventListener('click', () => startDay(todayStr()).catch(() => {}));
@@ -849,6 +904,11 @@
 
     window.addEventListener('keydown', (e) => {
       if (e.target && /^(input|textarea)$/i.test(e.target.tagName)) return;
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        undo();
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'p' || e.key === 'P') { e.preventDefault(); togglePause(); return; }
       if (game.paused) return;
@@ -873,7 +933,15 @@
 
     setInterval(updateTimer, 120);
     window.addEventListener('resize', sizeBoard);
-    window.addEventListener('orientationchange', () => setTimeout(sizeBoard, 120));
+    window.addEventListener('orientationchange', () => setTimeout(sizeBoard, 150));
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', sizeBoard);
+      window.visualViewport.addEventListener('scroll', sizeBoard);
+    }
+    if (window.ResizeObserver) {
+      new window.ResizeObserver(sizeBoard).observe($('#boardWrap'));
+    }
+    setTimeout(sizeBoard, 60);
   }
 
   document.addEventListener('DOMContentLoaded', boot);

@@ -15,15 +15,21 @@
     <span class="brandtext">One&nbsp;Up</span>
   </div>
 
-  <nav class="tabs" role="tablist" aria-label="Sections">
-    <button class="tab active" role="tab" data-tab="play" aria-selected="true">Play</button>
-    <button class="tab" role="tab" data-tab="leaderboard" aria-selected="false">Leaderboard</button>
-    <button class="tab" role="tab" data-tab="about" aria-selected="false">About</button>
-  </nav>
+  <div class="calendar">
+    <button class="cal" id="prevDay" aria-label="Previous day" title="Previous day">‹</button>
+    <span class="datebox">
+      <span id="dateLabel">…</span>
+      <span class="chip" id="sizeLabel"></span>
+      <span class="chip clues" id="clueLabel" hidden></span>
+    </span>
+    <button class="cal" id="nextDay" aria-label="Next day" title="Next day">›</button>
+    <button class="ghost tiny" id="todayBtn" title="Back to today">Today</button>
+  </div>
 
   <div class="tools">
     <span class="timer" id="timer" aria-live="off">0:00.0</span>
-    <button class="icon" id="pauseBtn" title="Pause (hides the grid)" aria-label="Pause">
+    <button class="icon" id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+    <button class="icon" id="pauseBtn" title="Pause — hides the grid (P)" aria-label="Pause">
       <span id="pauseIcon">❚❚</span>
     </button>
     <button class="icon" id="soundBtn" title="Sound on/off" aria-label="Sound">
@@ -32,59 +38,46 @@
   </div>
 </header>
 
+<nav class="tabs" role="tablist" aria-label="Sections">
+  <button class="tab active" role="tab" data-tab="play" aria-selected="true">Play</button>
+  <button class="tab" role="tab" data-tab="leaderboard" aria-selected="false">Leaderboard</button>
+  <button class="tab" role="tab" data-tab="about" aria-selected="false">About</button>
+</nav>
+
 <main>
   <!-- ---------------------------------------------------------------- PLAY -->
   <section class="tabpanel" id="tab-play" role="tabpanel">
-    <div class="playhead">
-      <div class="dayinfo">
-        <strong id="dateLabel">…</strong>
-        <span class="chip" id="sizeLabel"></span>
-        <span class="chip clues" id="clueLabel"></span>
+    <div class="game" id="game">
+      <div class="boardwrap" id="boardWrap">
+        <div id="board" class="board" role="grid" aria-label="One Up board"></div>
+        <div class="pauseoverlay" id="pauseOverlay" hidden>
+          <div class="pausecard">
+            <div class="pauseicon">❚❚</div>
+            <h2>Paused</h2>
+            <p>The grid is hidden and your timer is stopped.</p>
+            <button class="primary" id="resumeBtn">Resume</button>
+          </div>
+        </div>
       </div>
-      <div class="daynav">
-        <button class="ghost small" id="prevDay" aria-label="Previous day">◀</button>
-        <button class="ghost small" id="todayBtn">Today</button>
-        <button class="ghost small" id="nextDay" aria-label="Next day">▶</button>
+
+      <div class="pad">
+        <span class="padlabel" title="Place a number in the selected cell"><span class="swatch place"></span>Place</span>
+        <div class="keys" id="placeKeys"></div>
+      </div>
+
+      <div class="pad padnotes">
+        <span class="padlabel" title="Pencil notes — candidates you can change your mind about"><span class="swatch note"></span>Hints</span>
+        <div class="keys" id="noteKeys"></div>
+      </div>
+
+      <div class="undobar">
+        <button id="clearBtn" title="Clear the cell (Backspace)">Clear cell</button>
+        <button id="modeBtn" class="mode" title="What the number keys on your keyboard do">Typing: place</button>
+        <button id="restartBtn" class="ghost right" title="Start this puzzle again">Restart</button>
       </div>
     </div>
 
     <div id="notice" class="notice" hidden></div>
-
-    <div class="boardarea">
-      <div id="board" class="board" role="grid" aria-label="One Up board"></div>
-      <div class="pauseoverlay" id="pauseOverlay" hidden>
-        <div class="pausecard">
-          <div class="pauseicon">❚❚</div>
-          <h2>Paused</h2>
-          <p>The grid is hidden and your timer is stopped.</p>
-          <button class="primary" id="resumeBtn">Resume</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="pads">
-      <div class="pad">
-        <div class="padlabel">
-          <span class="swatch place"></span> Place
-          <span class="padhint">tap a number to write it in the selected cell</span>
-        </div>
-        <div class="keys" id="placeKeys"></div>
-      </div>
-      <div class="pad padnotes">
-        <div class="padlabel">
-          <span class="swatch note"></span> Hints
-          <span class="padhint">pencil notes — tap to toggle</span>
-        </div>
-        <div class="keys" id="noteKeys"></div>
-      </div>
-    </div>
-
-    <div class="undobar">
-      <button id="clearCellBtn">Clear cell</button>
-      <button id="clearNotesBtn">Clear notes</button>
-      <button id="modeBtn" class="mode" title="What the number keys on your keyboard do">Typing: place</button>
-      <button id="restartBtn" class="right">Restart</button>
-    </div>
 
     <section class="panel winpanel" id="winPanel" hidden>
       <h2>Solved 🎉</h2>
@@ -140,6 +133,10 @@
       <p>Numbers may repeat across <em>different</em> segments in the same row or
       column — only the walls matter. A value can never be larger than either of
       its segment lengths.</p>
+      <p><strong>Black cells</strong> are solid squares: they hold no number at
+      all and act exactly like walls, so they cut the segments around them. A
+      few puzzles use them, and every grid is generated so that no cell is
+      simply walled in on all four sides — that would always be a free 1.</p>
 
       <h3>What is different here</h3>
       <p><strong>Two number rows.</strong> One row <em>places</em> a number in
@@ -147,8 +144,8 @@
       numbers you can jot down and change your mind about. Keeping the two rows
       separate means you never have to switch modes to think on paper.</p>
       <p><strong>Every puzzle has exactly one solution</strong>, and puzzles give
-      you a few numbers to start from, so walls and givens work together. Grid
-      size cycles 6, 7, 7, 8, 8, 8, 9.</p>
+      you a few numbers to start from, so walls, black cells and givens work
+      together. Grid size cycles 6, 7, 7, 8, 8, 8, 9.</p>
       <p><strong>The daily puzzle is generated offline and verified</strong>:
       every one of the shipped puzzles was re-solved from scratch to prove it has
       a single solution. Times and puzzles are in the
@@ -157,7 +154,8 @@
       <h3>Keys</h3>
       <p class="keys-help">Numbers place a value · <kbd>Shift</kbd>+number toggles a
       note · <kbd>N</kbd> switches what plain numbers do · arrow keys move ·
-      <kbd>Backspace</kbd> or <kbd>0</kbd> clears the cell · <kbd>P</kbd> pauses.</p>
+      <kbd>Backspace</kbd> or <kbd>0</kbd> clears the cell · <kbd>Ctrl</kbd>+<kbd>Z</kbd>
+      undoes · <kbd>P</kbd> pauses.</p>
 
       <h3>Licence</h3>
       <p class="fine">MIT. One Up itself is Rodolfo Kurchan's creation; this is a

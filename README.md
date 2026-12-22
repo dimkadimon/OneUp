@@ -4,12 +4,14 @@ A browser game based on **One Up**, the puzzle by **Rodolfo Kurchan**
 ([oneuppuzzle.com](https://www.oneuppuzzle.com/)), with three additions that make
 it nicer to play on a screen:
 
-* **two number rows** — one *places* a number in the selected cell, the other
-  adds small **pencil notes (hints)**. No mode switching, no leaving the row you
-  are already using;
+* **two number rows**, stacked one above the other — the top row *places* a
+  number in the selected cell, the bottom row adds small **pencil notes
+  (hints)**. No mode switching, no leaving the row you are already using;
 * **clue numbers** — every puzzle starts with a few numbers already on the grid,
-  so walls and givens work together;
-* a **global leaderboard**, a **pause** that hides the grid, and sounds.
+  so walls and givens work together, and **black cells** — solid squares that
+  hold no number and act as walls;
+* **undo**, a **global leaderboard**, a **pause** that hides the grid, sounds,
+  and a layout that keeps the whole grid plus both number rows on screen.
 
 * Play: **https://dimkadimon.github.io/OneUp/** — no login, no install.
 * One puzzle per day, always with **exactly one solution**.
@@ -33,6 +35,12 @@ that is too large for its segment can never be right — but every value **1…N
 is offered in both rows anyway, so you can always write down a guess and let the
 red highlight tell you it is wrong.
 
+**Black cells** are solid dark squares. They hold no number at all and act
+exactly like walls on all four sides, so they cut the segments around them — one
+more thing to reason about. No shipped puzzle has a cell that is simply walled
+in on all four sides: such a cell would always be a free 1, so the generator
+either merges it into a longer segment or turns it into a black cell.
+
 ## Playing
 
 | Action | Mouse / touch | Keyboard |
@@ -40,14 +48,22 @@ red highlight tell you it is wrong.
 | Select a cell | tap it | arrow keys |
 | Place a number | tap it in the **Place** row | `1`…`9` |
 | Toggle a pencil note | tap it in the **Hints** row | `Shift`+`1`…`9` (or `N` to switch what plain digits do) |
-| Clear the cell | *Clear cell* | `Backspace` / `0` |
+| Clear the cell (number *and* notes) | *Clear cell* | `Backspace` / `0` |
+| Undo | ↶ in the header | `Ctrl`/`Cmd`+`Z` |
 | Pause (hides the grid, stops the clock) | ❚❚ in the header | `P` |
 
 The timer starts with your first move and stops when the grid is finished.
 Repeating a number inside a segment (or a value too big for its segment) is
 highlighted in red immediately, with a short buzz if sound is on. Clue numbers
-are shown in amber and cannot be changed. Switching tabs or hiding the browser
-pauses the puzzle automatically, so leaving the page never costs you time.
+are shown in amber and cannot be changed — though you can still pencil notes on
+top of them (the notes sit in a small strip above the number). Notes are kept
+when you place a number, so you can change your mind, and *undo* walks back
+through every move. Switching tabs or hiding the browser pauses the puzzle
+automatically, so leaving the page never costs you time.
+
+The grid is sized to the viewport: on a phone the board, the place row and the
+hint row always fit without scrolling, with the calendar (the date and its
+arrows) kept in the header.
 
 ### The three tabs
 
@@ -114,17 +130,24 @@ against the rules, not compared to a stored solution).
 3. **Softening.** Pairs of walls are removed where the layout is still
    satisfiable. This is what makes the grids interesting: segments run right
    across the board, and walls no longer follow a tidy grid of squares.
-4. **Clues.** The generator solves the layout and reveals a few numbers from the
+4. **Black cells.** A tiling that needs single-cell tiles gets those cells
+   punched out as black cells instead of leaving a board full of free 1s, and
+   some grids get an extra hole for variety. Tile layouts that contain a cell
+   walled in on all four sides are dropped from the library outright.
+5. **Clues.** The generator solves the layout and reveals a few numbers from the
    solution — preferring large values — until the puzzle has exactly **one**
    solution, then keeps the layout only if the numbers are worth looking at
-   (no grid that is mostly 1s).
-5. **Verification.** `tools/verify.py` re-reads the emitted JSON and re-solves
+   (no grid that is mostly 1s, and a preference for grids that use the whole
+   1…N range).
+6. **Verification.** `tools/verify.py` re-reads the emitted JSON and re-solves
    every puzzle from scratch with its clues: exactly one solution, and reachable
-   by pure propagation. It also asserts the size cycle 6, 7, 7, 8, 8, 8, 9 and
-   that the dates are consecutive.
+   by pure propagation. It also asserts the size cycle 6, 7, 7, 8, 8, 8, 9, that
+   the dates are consecutive, and that no cell is walled in on all four sides.
 
-A typical puzzle has **2–5 clues** (the shipped set averages 3.8, never more than
-9) and every one of them is solvable with singles alone.
+A typical puzzle has **0–8 clues** (the shipped set averages 5.0) and nearly all
+of them are solvable with singles alone. Clues are only revealed until the
+solution becomes unique, and `tools/trim_clues.py` then takes each puzzle back
+down to six clues wherever uniqueness and single-step solvability allow it.
 
 `tools/github-workflow-verify.yml` is a ready-made GitHub Actions workflow that
 runs both checks on every push — copy it to `.github/workflows/verify.yml` to
@@ -135,10 +158,14 @@ workflow files).
 horizon runs out, regenerate:
 
 ```bash
-python3 tools/generate_daily.py puzzles 1460 20261222   # outdir, days, seed
+python3 tools/generate_daily.py puzzles 1460 20261222 2   # outdir, days, seed, workers
+python3 tools/trim_clues.py puzzles 6    # optional: drop surplus clues
 python3 tools/verify.py puzzles          # must print "all ... verified"
 node tools/test_engine.js                # game-rule unit tests
 ```
+
+Generation is CPU bound (about 25 minutes for 1096 puzzles on two cores); the
+last argument is the number of worker processes.
 
 `tools/solver.py` holds the bitmask constraint solver (segments, propagation,
 node-capped DFS, solution counting) and is reused by the generator, the verifier
@@ -151,8 +178,10 @@ length ≥ v, so layouts that are solvable at all are rare — random walls are
 almost never consistent, and the "staircase" family is the one that reliably
 gives a unique solution. Variety therefore comes from square tilings (hundreds
 per size), the per-tile layout library, the eight symmetries of each tile,
-wall-pair softening and finally the clues themselves. Measured on 1096 emitted
-puzzles: unique solution for all of them, all solvable by propagation, 0–9 clues.
+wall-pair softening, black cells and finally the clues themselves. Measured on
+the 1096 shipped puzzles: exactly one solution for all of them, 1093 solvable by
+propagation alone, 0–10 clues (average 5.0), and 586 grids with between one and
+five black cells.
 
 ## Files
 
@@ -164,20 +193,24 @@ engine.js                  pure rules: segments, conflicts, win detection
 config.js                  leaderboard configuration
 puzzles/                   one JSON file per month + manifest.json (1096 puzzles)
 tools/solver.py            constraint solver
-tools/generate_daily.py    puzzle generator (tilings + softening + clues)
-tools/verify.py            independent verifier (uniqueness with clues, size cycle)
+tools/generate_daily.py    puzzle generator (tilings + softening + holes + clues)
+tools/trim_clues.py        drops surplus clues from the shipped set
+tools/verify.py            independent verifier (uniqueness, size cycle, no
+                           walled-in cells)
 tools/tiles.json           verified tile layouts
 tools/test_engine.js       node tests for engine.js
 ```
 
 Puzzle JSON looks like this — `n` is the size, `rw`/`bw` are bitmasks of the
-walls to the right of and below each cell, and `g` lists the clues as
-`[row, col, value]` (0-based):
+walls to the right of and below each cell, `g` lists the clues as
+`[row, col, value]` and the optional `x` lists black cells as `[row, col]`
+(0-based):
 
 ```json
 {"i": 0, "d": "2026-12-22", "n": 6,
  "rw": [1, 2, 4, 0, 17, 11], "bw": [33, 0, 9, 16, 35],
- "g": [[1, 1, 2], [1, 3, 1], [1, 4, 2]]}
+ "g": [[1, 1, 2], [1, 3, 1], [1, 4, 2]],
+ "x": [[4, 4]]}
 ```
 
 ## Hosting
