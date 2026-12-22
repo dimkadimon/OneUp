@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>One Up — daily puzzle</title>
-<meta name="description" content="One Up: a daily logic puzzle. Every run of cells between two walls must hold the numbers 1..N once each. Free, no login, global leaderboard.">
+<meta name="description" content="One Up: a daily logic puzzle. Every run of cells between two walls holds the numbers 1..N once each. Two number rows — one to place numbers, one for pencil notes. Free, no login, global leaderboard.">
 <link rel="stylesheet" href="style.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23111827'/%3E%3Ctext x='32' y='45' font-family='system-ui,sans-serif' font-size='34' font-weight='700' fill='%2338bdf8' text-anchor='middle'%3E1%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Ctext x='32' y='46' font-family='system-ui,sans-serif' font-size='36' font-weight='700' fill='%23ffffff' text-anchor='middle'%3E1%3C/text%3E%3C/svg%3E">
 </head>
 <body>
 <header class="topbar">
@@ -14,37 +14,67 @@
     <span class="logo">1</span>
     <span class="brandtext">One&nbsp;Up</span>
   </div>
-  <div class="dayinfo">
-    <span id="dateLabel">…</span>
-    <span class="dot">·</span>
-    <span id="sizeLabel"></span>
-  </div>
-  <div class="timers">
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab active" role="tab" data-tab="play" aria-selected="true">Play</button>
+    <button class="tab" role="tab" data-tab="leaderboard" aria-selected="false">Leaderboard</button>
+    <button class="tab" role="tab" data-tab="about" aria-selected="false">About</button>
+  </nav>
+
+  <div class="tools">
     <span class="timer" id="timer" aria-live="off">0:00.0</span>
-    <span class="timerstate" id="timerState"></span>
-  </div>
-  <div class="topactions">
-    <button class="ghost" id="helpBtn" aria-label="How to play">?</button>
-    <button class="ghost" id="restartBtn">Restart</button>
+    <button class="icon" id="pauseBtn" title="Pause (hides the grid)" aria-label="Pause">
+      <span id="pauseIcon">❚❚</span>
+    </button>
+    <button class="icon" id="soundBtn" title="Sound on/off" aria-label="Sound">
+      <span id="soundIcon">🔊</span>
+    </button>
   </div>
 </header>
 
 <main>
-  <section class="left">
+  <!-- ---------------------------------------------------------------- PLAY -->
+  <section class="tabpanel" id="tab-play" role="tabpanel">
+    <div class="playhead">
+      <div class="dayinfo">
+        <strong id="dateLabel">…</strong>
+        <span class="chip" id="sizeLabel"></span>
+        <span class="chip clues" id="clueLabel"></span>
+      </div>
+      <div class="daynav">
+        <button class="ghost small" id="prevDay" aria-label="Previous day">◀</button>
+        <button class="ghost small" id="todayBtn">Today</button>
+        <button class="ghost small" id="nextDay" aria-label="Next day">▶</button>
+      </div>
+    </div>
+
     <div id="notice" class="notice" hidden></div>
-    <div class="boardwrap">
+
+    <div class="boardarea">
       <div id="board" class="board" role="grid" aria-label="One Up board"></div>
+      <div class="pauseoverlay" id="pauseOverlay" hidden>
+        <div class="pausecard">
+          <div class="pauseicon">❚❚</div>
+          <h2>Paused</h2>
+          <p>The grid is hidden and your timer is stopped.</p>
+          <button class="primary" id="resumeBtn">Resume</button>
+        </div>
+      </div>
     </div>
 
     <div class="pads">
       <div class="pad">
-        <div class="padlabel"><span class="swatch place"></span> Place
-          <span class="padhint">fill the selected cell</span></div>
+        <div class="padlabel">
+          <span class="swatch place"></span> Place
+          <span class="padhint">tap a number to write it in the selected cell</span>
+        </div>
         <div class="keys" id="placeKeys"></div>
       </div>
       <div class="pad padnotes">
-        <div class="padlabel"><span class="swatch note"></span> Hints
-          <span class="padhint">pencil notes — click to toggle</span></div>
+        <div class="padlabel">
+          <span class="swatch note"></span> Hints
+          <span class="padhint">pencil notes — tap to toggle</span>
+        </div>
         <div class="keys" id="noteKeys"></div>
       </div>
     </div>
@@ -53,15 +83,9 @@
       <button id="clearCellBtn">Clear cell</button>
       <button id="clearNotesBtn">Clear notes</button>
       <button id="modeBtn" class="mode" title="What the number keys on your keyboard do">Typing: place</button>
-      <div class="daynav">
-        <button class="ghost" id="prevDay" aria-label="Previous puzzle">◀</button>
-        <button class="ghost link" id="todayBtn">Today</button>
-        <button class="ghost" id="nextDay" aria-label="Next puzzle">▶</button>
-      </div>
+      <button id="restartBtn" class="right">Restart</button>
     </div>
-  </section>
 
-  <aside class="side">
     <section class="panel winpanel" id="winPanel" hidden>
       <h2>Solved 🎉</h2>
       <p class="big"><span id="winTime">0:00.0</span></p>
@@ -75,43 +99,77 @@
       </div>
       <p class="status" id="submitStatus"></p>
     </section>
+  </section>
 
-    <section class="panel">
+  <!-- --------------------------------------------------------- LEADERBOARD -->
+  <section class="tabpanel" id="tab-leaderboard" role="tabpanel" hidden>
+    <div class="panel">
       <div class="panelhead">
-        <h2>Leaderboard <span class="muted" id="lbDay"></span></h2>
-        <button class="ghost small" id="lbRefresh" title="Refresh">⟳</button>
+        <h2>Today's fastest solvers <span class="muted" id="lbDay"></span></h2>
+        <button class="ghost small" id="lbRefresh" title="Refresh">⟳ refresh</button>
       </div>
       <p class="status" id="lbStatus">loading…</p>
       <ol class="lb" id="lbList"></ol>
-    </section>
+      <label class="field inline">
+        <span>Your name (saved on this device)</span>
+        <input id="nameInput2" type="text" maxlength="14" placeholder="e.g. dima" spellcheck="false">
+      </label>
+      <p class="fine">Scores are kept in two free public stores: no account needed to
+      play or to appear here. Times are measured in the browser, so the board is
+      for fun.</p>
+    </div>
+  </section>
 
-    <section class="panel howto" id="howto">
-      <h2>How to play</h2>
-      <p>The grid is cut by walls into <strong>segments</strong> — horizontal or
-      vertical runs of cells.</p>
-      <p>A segment of length <em>N</em> must contain every number
-      <strong>1…N</strong>, each exactly once. So a lone cell is a 1, a pair is
-      1 and 2, a run of four holds 1, 2, 3 and 4 in some order.</p>
-      <p>Numbers may repeat across different segments in the same row or column,
-      so walls are the only thing that matters.</p>
-      <p class="howto-two"><strong>Two sets of numbers.</strong> The
-      <span class="swatch place"></span> <strong>Place</strong> row writes a
-      number into the selected cell. The <span class="swatch note"></span>
-      <strong>Hints</strong> row adds tiny pencil notes instead — jot down
-      candidates without committing.</p>
-      <p class="keys-help">Keyboard: number keys place a value, <kbd>Shift</kbd>+number
-      toggles a note, <kbd>Backspace</kbd> clears the cell, arrow keys move,
-      <kbd>N</kbd> switches what plain numbers do.</p>
-      <p>Each day has one puzzle with exactly one solution. Your timer starts
-      with your first move.</p>
-    </section>
-  </aside>
+  <!-- --------------------------------------------------------------- ABOUT -->
+  <section class="tabpanel" id="tab-about" role="tabpanel" hidden>
+    <div class="panel about">
+      <h2>About One Up</h2>
+      <p><strong>One Up</strong> was created by <strong>Rodolfo Kurchan</strong>,
+      the Argentine puzzle inventor and editor of <em>Pequeños Enigmas</em>. The
+      original game lives at
+      <a href="https://www.oneuppuzzle.com/" target="_blank" rel="noopener">oneuppuzzle.com</a>.
+      All credit for the puzzle itself goes to him — this site is an independent
+      daily implementation.</p>
+
+      <h3>The rules</h3>
+      <p>The grid is cut by walls into <strong>segments</strong>: a segment is a
+      run of cells between two walls, horizontally or vertically. Every segment
+      of length <em>N</em> must contain the numbers <strong>1…N</strong>, each
+      exactly once. A lone cell is therefore a 1, a pair holds 1 and 2, a run of
+      four holds 1, 2, 3 and 4 in some order.</p>
+      <p>Numbers may repeat across <em>different</em> segments in the same row or
+      column — only the walls matter. A value can never be larger than either of
+      its segment lengths.</p>
+
+      <h3>What is different here</h3>
+      <p><strong>Two number rows.</strong> One row <em>places</em> a number in
+      the selected cell, the other adds small <em>pencil notes</em> — candidate
+      numbers you can jot down and change your mind about. Keeping the two rows
+      separate means you never have to switch modes to think on paper.</p>
+      <p><strong>Every puzzle has exactly one solution</strong>, and puzzles give
+      you a few numbers to start from, so walls and givens work together. Grid
+      size cycles 6, 7, 7, 8, 8, 8, 9.</p>
+      <p><strong>The daily puzzle is generated offline and verified</strong>:
+      every one of the shipped puzzles was re-solved from scratch to prove it has
+      a single solution. Times and puzzles are in the
+      <a href="https://github.com/dimkadimon/OneUp" id="repoLink" target="_blank" rel="noopener">source repository</a>.</p>
+
+      <h3>Keys</h3>
+      <p class="keys-help">Numbers place a value · <kbd>Shift</kbd>+number toggles a
+      note · <kbd>N</kbd> switches what plain numbers do · arrow keys move ·
+      <kbd>Backspace</kbd> or <kbd>0</kbd> clears the cell · <kbd>P</kbd> pauses.</p>
+
+      <h3>Licence</h3>
+      <p class="fine">MIT. One Up itself is Rodolfo Kurchan's creation; this is a
+      fan implementation with a note-taking interface and a daily schedule.</p>
+    </div>
+  </section>
 </main>
 
 <footer>
-  <span>One Up — daily logic puzzle.</span>
-  <span>Puzzles are pre-generated and verified to have a single solution.
-  <a href="https://github.com/dimkadimon/OneUp" id="repoLink">Source &amp; puzzle generator</a>.</span>
+  <span>One Up — a daily puzzle by Rodolfo Kurchan, implemented by
+  <a href="https://github.com/dimkadimon" target="_blank" rel="noopener">dimkadimon</a>.</span>
+  <span>One unique solution per day · puzzles verified offline · MIT licence</span>
 </footer>
 
 <script src="config.js"></script>

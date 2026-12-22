@@ -6,6 +6,7 @@
   const CFG = window.ONEUP_CONFIG || {};
   const DAY_MS = 86400000;
   const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
   /* ------------------------------------------------------------------ store */
   const store = {
@@ -29,10 +30,80 @@
   const todayStr = () => iso(new Date());
   const parseDate = (s) => { const a = s.split('-').map(Number); return new Date(a[0], a[1] - 1, a[2]); };
   const addDays = (s, d) => { const t = parseDate(s); t.setDate(t.getDate() + d); return iso(t); };
-  const dayNumber = (s) => Math.round(Date.UTC(parseDate(s).getFullYear(), parseDate(s).getMonth(), parseDate(s).getDate()) / DAY_MS);
+  const dayNumber = (s) => {
+    const d = parseDate(s);
+    return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS);
+  };
+
+  /* ------------------------------------------------------------------ sound */
+  const audio = (function () {
+    let ctx = null;
+    let on = store.get('sound', true);
+    const AC = window.AudioContext || window.webkitAudioContext;
+
+    function ensure() {
+      if (!AC) return null;
+      if (!ctx) {
+        try { ctx = new AC(); } catch (e) { return null; }
+      }
+      if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* ignore */ } }
+      return ctx;
+    }
+
+    function blip(freq, dur, opts) {
+      if (!on) return;
+      const c = ensure();
+      if (!c) return;
+      const o = opts || {};
+      const t0 = c.currentTime + (o.delay || 0);
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = o.type || 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      if (o.slideTo) osc.frequency.exponentialRampToValueAtTime(o.slideTo, t0 + dur);
+      const peak = o.gain === undefined ? 0.16 : o.gain;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(gain).connect(c.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.03);
+    }
+
+    const PENTA = [0, 2, 4, 7, 9];
+    function pitch(value) {
+      const i = Math.max(0, (value | 0) - 1);
+      const semi = PENTA[i % 5] + 12 * Math.floor(i / 5);
+      return 261.63 * Math.pow(2, semi / 12);
+    }
+
+    return {
+      get enabled() { return on; },
+      toggle() {
+        on = !on;
+        store.set('sound', on);
+        if (on) blip(pitch(5), 0.08, { type: 'triangle', gain: 0.12 });
+        return on;
+      },
+      unlock() { if (on) ensure(); },
+      place(value) { blip(pitch(value), 0.09, { type: 'triangle', gain: 0.15 }); },
+      clear() { blip(196, 0.07, { type: 'sine', gain: 0.09 }); },
+      note(value, on_) {
+        blip(on_ ? pitch(value) * 2 : 320, 0.045,
+             { type: 'sine', gain: on_ ? 0.075 : 0.05 });
+      },
+      error() { blip(150, 0.14, { type: 'square', gain: 0.07, slideTo: 110 }); },
+      pause() { blip(330, 0.1, { type: 'sine', gain: 0.1, slideTo: 220 }); },
+      resumeSound() { blip(330, 0.1, { type: 'sine', gain: 0.1, slideTo: 440 }); },
+      win() {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+          blip(f, 0.22, { type: 'triangle', gain: 0.14, delay: i * 0.11 }));
+      }
+    };
+  })();
 
   /* ------------------------------------------------------------------- data */
-  const data = { manifest: null, months: new Map(), puzzle: null };
+  const data = { manifest: null, months: new Map() };
 
   async function loadManifest() {
     const r = await fetch('puzzles/manifest.json', { cache: 'no-store' });
@@ -57,15 +128,18 @@
     date: '', puzzle: null, n: 0, geo: null, cells: [],
     values: null, notes: null, givens: null,
     sel: -1, noteMode: false,
-    start: 0, end: 0, solved: false, isToday: false, submitted: false
+    elapsed: 0, running: false, startTs: 0, solved: false,
+    paused: false, isToday: false, submitted: false
   };
 
   const stateKey = () => 'state.' + game.date;
+  const elapsedNow = () => game.elapsed + (game.running ? Date.now() - game.startTs : 0);
 
   function save() {
     store.set(stateKey(), {
       v: Array.from(game.values), nt: Array.from(game.notes),
-      st: game.start, en: game.end
+      el: Math.round(elapsedNow()), solved: game.solved,
+      started: game.elapsed > 0 || game.running
     });
   }
 
@@ -74,9 +148,10 @@
     if (!s || !Array.isArray(s.v) || s.v.length !== game.n * game.n) return false;
     game.values = Int16Array.from(s.v);
     game.notes = Int16Array.from(s.nt || new Array(game.n * game.n).fill(0));
-    game.start = s.st || 0;
-    game.end = s.en || 0;
-    game.solved = !!game.end;
+    game.elapsed = s.el || 0;
+    game.solved = !!s.solved;
+    game.running = false;
+    game.startTs = 0;
     return true;
   }
 
@@ -103,33 +178,36 @@
 
         const notes = document.createElement('div');
         notes.className = 'notes';
-        for (let v = 1; v <= n; v++) {
-          const s = document.createElement('span');
-          s.textContent = '';
-          notes.appendChild(s);
-        }
+        for (let v = 1; v <= n; v++) notes.appendChild(document.createElement('span'));
         cell.appendChild(notes);
 
-        cell.addEventListener('pointerdown', (ev) => { ev.preventDefault(); select(i); });
+        cell.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault();
+          if (game.paused) return;
+          select(i);
+        });
         board.appendChild(cell);
         game.cells.push(cell);
       }
     }
+    sizeBoard();
   }
 
   function buildPads() {
     const n = game.n;
-    ['#placeKeys', '#noteKeys'].forEach((sel) => {
+    [['#placeKeys', false], ['#noteKeys', true]].forEach(([sel, isNote]) => {
       const host = $(sel);
       host.innerHTML = '';
       for (let v = 1; v <= n; v++) {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'key' + (sel === '#noteKeys' ? ' notekey' : '');
+        b.className = 'key' + (isNote ? ' notekey' : '');
         b.textContent = String(v);
         b.dataset.v = v;
         b.addEventListener('click', () => {
-          if (sel === '#placeKeys') place(v); else toggleNote(v);
+          if (game.paused) return;
+          audio.unlock();
+          if (isNote) toggleNote(v); else place(v);
         });
         host.appendChild(b);
       }
@@ -149,50 +227,76 @@
   }
 
   /* ---------------------------------------------------------------- actions */
-  function touch() { if (!game.start) { game.start = Date.now(); } }
+  function startTimer() {
+    if (game.solved || game.paused) return;
+    if (!game.running) {
+      game.running = true;
+      game.startTs = Date.now();
+    }
+  }
+
+  function stopTimer() {
+    if (game.running) {
+      game.elapsed += Date.now() - game.startTs;
+      game.running = false;
+      game.startTs = 0;
+    }
+  }
 
   function editable(i) {
-    return !game.solved && i >= 0 && !(game.givens && game.givens[i]);
+    return !game.solved && !game.paused && i >= 0 && !(game.givens && game.givens[i]);
   }
 
   function place(v) {
     const i = game.sel;
     if (!editable(i)) return;
-    touch();
-    if (game.values[i] === v) game.values[i] = 0;
-    else { game.values[i] = v; game.notes[i] = 0; }
-    afterMove();
+    startTimer();
+    if (game.values[i] === v) {
+      game.values[i] = 0;
+      audio.clear();
+    } else {
+      game.values[i] = v;
+      game.notes[i] = 0;
+    }
+    afterMove(v);
   }
 
   function toggleNote(v) {
     const i = game.sel;
     if (!editable(i) || game.values[i]) return;
-    if (v > E.maxValue(game.geo, i)) return;
-    touch();
+    startTimer();
+    const on = !((game.notes[i] >> v) & 1);
     game.notes[i] ^= (1 << v);
-    afterMove();
+    afterMove(0, on, v);
   }
 
   function clearCell() {
     const i = game.sel;
     if (!editable(i)) return;
     if (!game.values[i] && !game.notes[i]) return;
-    touch();
+    startTimer();
     game.values[i] = 0;
     game.notes[i] = 0;
+    audio.clear();
     afterMove();
   }
 
   function clearNotes() {
-    if (!editable(game.sel)) return;
     const i = game.sel;
+    if (!editable(i)) return;
     if (!game.notes[i]) return;
-    touch();
+    startTimer();
     game.notes[i] = 0;
+    audio.clear();
     afterMove();
   }
 
-  function afterMove() {
+  function afterMove(placedValue, noteOn, noteValue) {
+    const bad = E.conflicts(game.geo, game.values).size > 0;
+    if (placedValue) {
+      if (bad) audio.error(); else audio.place(placedValue);
+    }
+    if (noteValue) audio.note(noteValue, noteOn);
     save();
     render();
     if (E.isSolved(game.geo, game.values)) win();
@@ -212,16 +316,17 @@
   /* ----------------------------------------------------------------- render */
   function render() {
     const n = game.n;
+    if (!game.geo) return;
     const bad = E.conflicts(game.geo, game.values);
     const selVal = game.sel >= 0 ? game.values[game.sel] : 0;
     for (let i = 0; i < n * n; i++) {
       const cell = game.cells[i];
+      if (!cell) continue;
       const v = game.values[i];
       cell.classList.toggle('sel', i === game.sel);
       cell.classList.toggle('given', !!(game.givens && game.givens[i]));
       cell.classList.toggle('bad', bad.has(i));
       cell.classList.toggle('same', !!selVal && v === selVal && i !== game.sel);
-      cell.classList.toggle('filled', !!v);
       cell.firstChild.textContent = v ? String(v) : '';
       const notesEl = cell.lastChild;
       if (v) {
@@ -239,23 +344,13 @@
   }
 
   function renderPads() {
-    const n = game.n;
-    const sel = game.sel;
-    const allowed = sel >= 0 ? new Set(E.allowedValues(game.geo, game.values, sel)) : new Set();
-    const current = sel >= 0 ? game.values[sel] : 0;
-    const maxv = sel >= 0 ? E.maxValue(game.geo, sel) : 0;
-    const locked = !editable(sel);
-
-    [$('#placeKeys'), $('#noteKeys')].forEach((host, which) => {
-      for (let v = 1; v <= n; v++) {
-        const b = host.children[v - 1];
-        let off = locked || sel < 0;
-        if (!off && which === 0) off = !(allowed.has(v) || v === current);
-        if (!off && which === 1) off = v > maxv || !!current;
-        b.disabled = off;
-        b.classList.toggle('active', which === 0 && v === current);
-      }
+    const current = game.sel >= 0 ? game.values[game.sel] : 0;
+    const locked = game.solved || game.paused;
+    $$('#placeKeys .key').forEach((b, idx) => {
+      b.classList.toggle('active', idx + 1 === current);
+      b.disabled = locked;
     });
+    $$('#noteKeys .key').forEach((b) => { b.disabled = locked; });
   }
 
   function updateModeBtn() {
@@ -272,20 +367,45 @@
   };
 
   function updateTimer() {
-    const ms = game.start ? (game.end || Date.now()) - game.start : 0;
-    $('#timer').textContent = fmtTime(ms);
-    $('#timerState').textContent = game.solved ? 'done' : (game.start ? '' : 'starts on first move');
+    $('#timer').textContent = fmtTime(elapsedNow());
+    $('#timer').classList.toggle('paused', game.paused);
   }
+
+  /* ------------------------------------------------------------------ pause */
+  function setPaused(paused) {
+    if (game.solved) return;
+    if (paused === game.paused) return;
+    game.paused = paused;
+    const board = $('#board');
+    const overlay = $('#pauseOverlay');
+    if (paused) {
+      stopTimer();
+      board.classList.add('hidden-grid');
+      overlay.hidden = false;
+      $('#pauseIcon').textContent = '▶';
+      audio.pause();
+    } else {
+      board.classList.remove('hidden-grid');
+      overlay.hidden = true;
+      $('#pauseIcon').textContent = '❚❚';
+      audio.resumeSound();
+    }
+    save();
+    render();
+  }
+
+  function togglePause() { setPaused(!game.paused); }
 
   /* -------------------------------------------------------------------- win */
   function win() {
-    game.end = Date.now();
+    stopTimer();
     game.solved = true;
     save();
     render();
+    audio.win();
     const panel = $('#winPanel');
     panel.hidden = false;
-    $('#winTime').textContent = fmtTime(game.end - game.start);
+    $('#winTime').textContent = fmtTime(game.elapsed);
     $('#submitBox').hidden = !game.isToday;
     if (!game.isToday) {
       setSubmitStatus('Practice puzzle — times are only recorded for today\'s puzzle.');
@@ -295,7 +415,7 @@
       setSubmitStatus('Your time is on the leaderboard.');
     } else {
       const stored = store.get('name', '');
-      if (stored) $('#nameInput').value = stored;
+      if (stored) { $('#nameInput').value = stored; $('#nameInput2').value = stored; }
       setSubmitStatus('');
       if (stored) submitScore();
     }
@@ -306,12 +426,7 @@
 
   function setSubmitStatus(text) { $('#submitStatus').textContent = text || ''; }
 
-  /* -------------------------------------------------------------- leaderboard
-   * Tiny shared store: a free key/value service with ~250 characters per value.
-   * One day's scores are spread over a few keys ("shards").  Everything is
-   * best effort: if the network fails the game keeps working and shows the
-   * scores stored on this device.
-   */
+  /* -------------------------------------------------------------- leaderboard */
   const lb = (function () {
     const cfg = CFG.leaderboard || {};
     const KV_APP = (cfg.appKey || '').trim();
@@ -324,7 +439,6 @@
     const KEEP_DAYS = 10;
     const enabled = (!!KV_APP || !!REST_ID) && typeof fetch === 'function';
 
-    /* ---- helpers ------------------------------------------------------- */
     function merge(entries) {
       const best = new Map();
       for (const e of entries) {
@@ -346,7 +460,6 @@
       throw err;
     }
 
-    /* ---- provider 1: sharded key/value keys (compact, 250 char values) -- */
     const kv = {
       parse(str) {
         if (!str || str === '-') return [];
@@ -376,16 +489,17 @@
         return shards;
       },
       keyName(day, k) { return 'o1' + day.replace(/-/g, '') + '_' + k; },
+      async readShard(day, k) {
+        return retry(async () => {
+          const r = await fetch(KV_BASE + '/GetValue/' + KV_APP + '/' + kv.keyName(day, k),
+            { cache: 'no-store' });
+          if (!r.ok) throw new Error('kv read ' + r.status);
+          const txt = await r.text();
+          try { return JSON.parse(txt) || ''; } catch (e) { return ''; }
+        }, 2).catch(() => null);
+      },
       async read(day) {
-        const raw = await Promise.all(Array.from({ length: SHARDS }, (_, k) =>
-          retry(async () => {
-            const r = await fetch(KV_BASE + '/GetValue/' + KV_APP + '/' + kv.keyName(day, k),
-              { cache: 'no-store' });
-            if (!r.ok) throw new Error('kv read ' + r.status);
-            const txt = await r.text();
-            try { return JSON.parse(txt) || ''; } catch (e) { return ''; }
-          }, 2).catch(() => null)
-        ));
+        const raw = await Promise.all(Array.from({ length: SHARDS }, (_, k) => kv.readShard(day, k)));
         if (raw.every((x) => x === null)) throw new Error('kv unavailable');
         let entries = [];
         for (const s of raw) if (s) entries = entries.concat(kv.parse(s));
@@ -393,15 +507,7 @@
       },
       async write(day, entries) {
         const packed = kv.pack(entries);
-        const current = await Promise.all(packed.map((_, k) =>
-          retry(async () => {
-            const r = await fetch(KV_BASE + '/GetValue/' + KV_APP + '/' + kv.keyName(day, k),
-              { cache: 'no-store' });
-            if (!r.ok) throw new Error('kv read ' + r.status);
-            const txt = await r.text();
-            try { return JSON.parse(txt) || ''; } catch (e) { return ''; }
-          }, 2).catch(() => '')
-        ));
+        const current = await Promise.all(packed.map((_, k) => kv.readShard(day, k).then((v) => v || '')));
         await Promise.all(packed.map((value, k) => {
           if (value === current[k]) return null;
           return retry(async () => {
@@ -416,21 +522,18 @@
       }
     };
 
-    /* ---- provider 2: one shared JSON object (per day lists, last 10 days) */
     const rest = {
       async readObject() {
         return retry(async () => {
           const r = await fetch(REST_BASE + '/' + REST_ID, { cache: 'no-store' });
           if (!r.ok) throw new Error('rest read ' + r.status);
           const j = await r.json();
-          const days = (j && j.data && j.data.days) || {};
-          return days;
+          return (j && j.data && j.data.days) || {};
         }, 3);
       },
       async read(day) {
         const days = await rest.readObject();
-        const list = days[day] || [];
-        return list.filter((e) => e && e.name && e.cs > 0);
+        return (days[day] || []).filter((e) => e && e.name && e.cs > 0);
       },
       async write(day, entries) {
         const days = await rest.readObject().catch(() => ({}));
@@ -457,9 +560,7 @@
       enabled,
       async list(day) {
         if (!enabled) throw new Error('disabled');
-        const results = await Promise.all(
-          providers.map((p) => p.read(day).catch(() => null))
-        );
+        const results = await Promise.all(providers.map((p) => p.read(day).catch(() => null)));
         if (results.every((r) => r === null)) throw new Error('leaderboard unavailable');
         let all = [];
         for (const r of results) if (r) all = all.concat(r);
@@ -467,15 +568,12 @@
       },
       async submit(day, name, cs) {
         if (!enabled) throw new Error('disabled');
-        const reads = await Promise.all(
-          providers.map((p) => p.read(day).catch(() => null))
-        );
+        const reads = await Promise.all(providers.map((p) => p.read(day).catch(() => null)));
         let all = [{ cs, name }];
         for (const r of reads) if (r) all = all.concat(r);
         const merged = merge(all);
         const ok = await Promise.all(providers.map((p) =>
-          p.write(day, merged).then(() => true).catch(() => false)
-        ));
+          p.write(day, merged).then(() => true).catch(() => false)));
         if (!ok.some(Boolean)) throw new Error('no store accepted the score');
         return merged;
       }
@@ -493,19 +591,22 @@
     store.set('local.' + day, list.slice(0, 40));
   }
 
-  let lbEntries = [];
-
   function renderLB(entries, note) {
     const list = $('#lbList');
     list.innerHTML = '';
     const mine = store.get('name', '');
     entries.slice(0, 20).forEach((e, idx) => {
       const li = document.createElement('li');
-      const isMine = mine && e.name === mine;
-      if (isMine) li.className = 'mine';
-      const rank = document.createElement('span'); rank.className = 'rank'; rank.textContent = (idx + 1) + '.';
-      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = e.name;
-      const tm = document.createElement('span'); tm.className = 'tm'; tm.textContent = fmtTime(e.cs * 10);
+      if (mine && e.name === mine) li.className = 'mine';
+      const rank = document.createElement('span');
+      rank.className = 'rank';
+      rank.textContent = (idx + 1) + '.';
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = e.name;
+      const tm = document.createElement('span');
+      tm.className = 'tm';
+      tm.textContent = fmtTime(e.cs * 10);
       li.append(rank, nm, tm);
       list.appendChild(li);
     });
@@ -527,18 +628,25 @@
     }
     try {
       const entries = await lb.list(day);
-      lbEntries = entries;
-      renderLB(entries, entries.length ? 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today' : 'Global leaderboard is empty today.');
+      renderLB(entries, entries.length
+        ? 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today'
+        : 'Global leaderboard is empty today.');
     } catch (err) {
       renderLB(localScores(day), 'Global leaderboard unreachable — showing scores saved on this device.');
     }
   }
 
   async function submitScore() {
-    const name = sanitizeName($('#nameInput').value);
-    if (!name) { setSubmitStatus('Please type a name first.'); $('#nameInput').focus(); return; }
+    const name = sanitizeName($('#nameInput').value || $('#nameInput2').value);
+    if (!name) {
+      setSubmitStatus('Please type a name first.');
+      $('#nameInput').focus();
+      return;
+    }
     store.set('name', name);
-    const cs = Math.max(1, Math.round((game.end - game.start) / 10));
+    $('#nameInput').value = name;
+    $('#nameInput2').value = name;
+    const cs = Math.max(1, Math.round(game.elapsed / 10));
     saveLocalScore(game.date, name, cs);
     $('#submitBtn').disabled = true;
     setSubmitStatus('Sending…');
@@ -548,13 +656,25 @@
       store.set('submitted.' + game.date, cs);
       const rank = entries.findIndex((e) => e.name === name) + 1;
       renderLB(entries, 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today');
-      $('#winPanel').querySelector('#submitBox').hidden = true;
+      $('#submitBox').hidden = true;
       setSubmitStatus(rank > 0 ? 'You are #' + rank + ' for ' + game.date + '. 🎉' : 'Time recorded. 🎉');
     } catch (err) {
       setSubmitStatus('Could not reach the global leaderboard — your time is saved on this device.');
       renderLB(localScores(game.date), 'Offline: showing scores saved on this device.');
       $('#submitBtn').disabled = false;
     }
+  }
+
+  /* ------------------------------------------------------------------- tabs */
+  function selectTab(name) {
+    $$('.tab').forEach((t) => {
+      const on = t.dataset.tab === name;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $$('.tabpanel').forEach((p) => { p.hidden = p.id !== 'tab-' + name; });
+    if (name === 'leaderboard') refreshLB();
+    if (name === 'play') sizeBoard();
   }
 
   /* ------------------------------------------------------------------- boot */
@@ -574,6 +694,13 @@
     $('#todayBtn').disabled = game.date === today;
   }
 
+  function applyClueChip() {
+    const clueCount = game.givens ? game.givens.reduce((a, b) => a + b, 0) : 0;
+    const chip = $('#clueLabel');
+    chip.textContent = clueCount + (clueCount === 1 ? ' clue' : ' clues');
+    chip.hidden = clueCount === 0;
+  }
+
   async function startDay(dateStr) {
     const puzzle = await loadPuzzle(dateStr);
     game.puzzle = puzzle;
@@ -581,37 +708,52 @@
     game.n = puzzle.n;
     game.isToday = dateStr === todayStr();
     game.geo = E.buildSegments(puzzle.n, puzzle.rw, puzzle.bw);
-    game.givens = null;
     game.sel = -1;
-    game.start = 0; game.end = 0; game.solved = false; game.submitted = false;
+    game.elapsed = 0;
+    game.running = false;
+    game.startTs = 0;
+    game.solved = false;
+    game.submitted = false;
+    game.paused = false;
     game.values = new Int16Array(puzzle.n * puzzle.n);
     game.notes = new Int16Array(puzzle.n * puzzle.n);
+    game.givens = new Uint8Array(puzzle.n * puzzle.n);
+    (puzzle.g || []).forEach((entry) => {
+      const [r, c, v] = entry;
+      const i = r * puzzle.n + c;
+      game.values[i] = v;
+      game.givens[i] = 1;
+    });
 
     $('#dateLabel').textContent = dateStr;
     $('#sizeLabel').textContent = puzzle.n + '×' + puzzle.n;
+    applyClueChip();
     $('#winPanel').hidden = true;
     $('#submitBox').hidden = true;
     setSubmitStatus('');
+    $('#pauseOverlay').hidden = true;
+    $('#pauseIcon').textContent = '❚❚';
+    $('#board').classList.remove('hidden-grid');
 
     const restored = restore();
     buildBoard();
     buildPads();
-    sizeBoard();
+    if (!restored || !game.solved) {
+      for (let i = 0; i < puzzle.n * puzzle.n; i++) {
+        if (!game.givens[i] && !game.values[i]) { game.sel = i; break; }
+      }
+    }
     if (restored && game.solved) {
       game.submitted = !!store.get('submitted.' + dateStr);
       $('#winPanel').hidden = false;
-      $('#winTime').textContent = fmtTime(game.end - game.start);
+      $('#winTime').textContent = fmtTime(game.elapsed);
       if (!game.isToday) $('#submitBox').hidden = true;
       else if (game.submitted) {
         $('#submitBox').hidden = true;
         setSubmitStatus('Your time is on the leaderboard.');
       }
     }
-    if (!game.isToday) {
-      showNotice('Practice puzzle from ' + dateStr + ' — times are only recorded for today.', 'info');
-    } else {
-      showNotice('', 'info');
-    }
+    showNotice(game.isToday ? '' : 'Practice puzzle from ' + dateStr + ' — times are only recorded for today.', 'info');
     render();
     setDayNav();
     refreshLB();
@@ -621,7 +763,7 @@
     try {
       await loadManifest();
     } catch (err) {
-      showNotice('Could not load the puzzle list (puzzles/manifest.json). If you opened this file directly from disk, run a local web server or use the GitHub Pages site.', 'error');
+      showNotice('Could not load the puzzle list (puzzles/manifest.json). If you opened this file from disk, use the GitHub Pages site or run a local web server.', 'error');
       return;
     }
     const start = data.manifest.start;
@@ -636,19 +778,31 @@
       return;
     }
 
-    $('#placeKeys').addEventListener('click', () => {});
-    $('#clearCellBtn').addEventListener('click', clearCell);
-    $('#clearNotesBtn').addEventListener('click', clearNotes);
+    $$('.tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.tab)));
+    $('#soundIcon').textContent = audio.enabled ? '🔊' : '🔇';
+    $('#soundBtn').addEventListener('click', () => {
+      const on = audio.toggle();
+      $('#soundIcon').textContent = on ? '🔊' : '🔇';
+    });
+    $('#pauseBtn').addEventListener('click', togglePause);
+    $('#resumeBtn').addEventListener('click', () => setPaused(false));
+    $('#clearCellBtn').addEventListener('click', () => { clearCell(); });
+    $('#clearNotesBtn').addEventListener('click', () => { clearNotes(); });
     $('#modeBtn').addEventListener('click', () => { game.noteMode = !game.noteMode; render(); });
     $('#restartBtn').addEventListener('click', () => {
-      if (!confirm('Restart this puzzle? Your current progress and time will be lost.')) return;
+      if (!confirm('Restart this puzzle? Your progress and time will be lost.')) return;
       store.del(stateKey());
       store.del('submitted.' + game.date);
-      game.start = 0; game.end = 0; game.solved = false; game.submitted = false;
+      game.elapsed = 0; game.running = false; game.startTs = 0;
+      game.solved = false; game.submitted = false; game.paused = false;
       game.values = new Int16Array(game.n * game.n);
       game.notes = new Int16Array(game.n * game.n);
       game.sel = -1;
+      (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
       $('#winPanel').hidden = true;
+      $('#pauseOverlay').hidden = true;
+      $('#board').classList.remove('hidden-grid');
+      $('#pauseIcon').textContent = '❚❚';
       setSubmitStatus('');
       render();
     });
@@ -657,28 +811,38 @@
     $('#todayBtn').addEventListener('click', () => startDay(todayStr()).catch(() => {}));
     $('#lbRefresh').addEventListener('click', refreshLB);
     $('#submitBtn').addEventListener('click', submitScore);
-    $('#nameInput').addEventListener('change', () => {
-      const n = sanitizeName($('#nameInput').value);
-      $('#nameInput').value = n;
-      if (n) store.set('name', n);
-    });
-    $('#nameInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); submitScore(); }
-    });
-    $('#helpBtn').addEventListener('click', () => {
-      const el = $('#howto');
-      el.classList.toggle('flash');
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    const stored = store.get('name', '');
+    if (stored) { $('#nameInput').value = stored; $('#nameInput2').value = stored; }
+    ['#nameInput', '#nameInput2'].forEach((sel) => {
+      const el = $(sel);
+      el.addEventListener('change', () => {
+        const n = sanitizeName(el.value);
+        el.value = n;
+        if (n) {
+          store.set('name', n);
+          $('#nameInput').value = n;
+          $('#nameInput2').value = n;
+          renderLB(store.get('lb-cache.' + game.date, []) || [], $('#lbStatus').textContent);
+        }
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); if (sel === '#nameInput') submitScore(); else el.blur(); }
+      });
     });
     $('#repoLink').href = CFG.repo || 'https://github.com/dimkadimon/OneUp';
 
     window.addEventListener('keydown', (e) => {
       if (e.target && /^(input|textarea)$/i.test(e.target.tagName)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'p' || e.key === 'P') { e.preventDefault(); togglePause(); return; }
+      if (game.paused) return;
+      if (e.key === 'Escape') { selectTab('play'); return; }
       if (/^[1-9]$/.test(e.key)) {
         const v = Number(e.key);
         if (v <= game.n) {
           e.preventDefault();
+          audio.unlock();
           if (e.shiftKey || game.noteMode) toggleNote(v); else place(v);
         }
         return;
@@ -686,6 +850,10 @@
       if (e.key === '0' || e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); clearCell(); return; }
       if (e.key.indexOf('Arrow') === 0) { e.preventDefault(); moveSelection(e.key); return; }
       if (e.key === 'n' || e.key === 'N') { game.noteMode = !game.noteMode; render(); }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && game.running && !game.solved && !game.paused) setPaused(true);
     });
 
     setInterval(updateTimer, 120);
