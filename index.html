@@ -10,10 +10,11 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">
+  <button class="brand" id="menuBtn" title="Main menu" aria-label="Main menu">
     <span class="logo">1</span>
     <span class="brandtext">One&nbsp;Up</span>
-  </div>
+    <span class="brandmenu" aria-hidden="true">☰</span>
+  </button>
 
   <div class="calendar">
     <button class="cal" id="prevDay" aria-label="Previous day" title="Previous day">‹</button>
@@ -46,6 +47,39 @@
 <main>
   <!-- ---------------------------------------------------------------- PLAY -->
   <section class="tabpanel" id="tab-play" role="tabpanel">
+    <!-- ------------------------------------------------------------ MENU -->
+    <div class="menuview" id="menuView" hidden>
+      <div class="menucard">
+        <h1>One Up</h1>
+        <p class="menusub" id="menuSub">A daily puzzle by Rodolfo Kurchan</p>
+
+        <button class="menuitem" id="menuDaily">
+          <span class="mileft">
+            <span class="mititle">Today's puzzle<span class="mibadge" id="menuDailyBadge"></span></span>
+            <span class="misub" id="menuDailySub">…</span>
+          </span>
+          <span class="migo" id="menuDailyGo">Play</span>
+        </button>
+
+        <div class="menusection">
+          <div class="menuhead">
+            <span class="mititle">Practice</span>
+            <span class="misub">any time, any order — six of every size, none on the leaderboard</span>
+          </div>
+          <div class="sizepills" id="menuSizes" role="tablist" aria-label="Practice sizes"></div>
+          <div class="practiceList" id="menuList"></div>
+        </div>
+
+        <div class="menufoot">
+          <button class="ghost small" id="menuBack">← Back to the board</button>
+          <button class="ghost small" id="menuLbLink">Leaderboard</button>
+          <button class="ghost small" id="menuAboutLink">How to play</button>
+          <a class="ghost small" href="practice_overview.html" target="_blank"
+             rel="noopener">All grids</a>
+        </div>
+      </div>
+    </div>
+
     <div class="game" id="game">
       <div class="boardwrap" id="boardWrap">
         <div id="board" class="board" role="grid" aria-label="One Up board"></div>
@@ -95,7 +129,9 @@
       <div class="winrow">
         <button class="primary" id="shareBtn">Share my time</button>
         <button id="viewGridBtn">Look at the finished grid</button>
+        <button class="ghost" id="nextBtn" hidden>Next practice puzzle →</button>
       </div>
+      <p class="status" id="shareStatus"></p>
     </section>
 
     <div class="winbar" id="winBar" hidden>

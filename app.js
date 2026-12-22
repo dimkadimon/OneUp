@@ -124,16 +124,52 @@
     return found;
   }
 
+  /* --------------------------------------------------------------- practice */
+  const practice = { data: null, ids: new Map() };
+  /** Today's puzzle, kept for the main menu even while a practice puzzle runs. */
+  const daily = { today: null };
+  let menuSize = 6;
+
+  async function loadPractice() {
+    if (practice.data) return practice.data;
+    const r = await fetch('puzzles/practice.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error('practice ' + r.status);
+    practice.data = await r.json();
+    practice.ids = new Map();
+    practice.data.sizes.forEach((s) => s.puzzles.forEach((p) => practice.ids.set(p.id, p)));
+    return practice.data;
+  }
+
+  function practicePuzzles(n) {
+    const sizes = (practice.data && practice.data.sizes) || [];
+    const size = sizes.find((s) => s.n === n) || sizes[0];
+    return size ? size.puzzles : [];
+  }
+
+  function practiceIndex(id) {
+    return practicePuzzles(game.n).findIndex((p) => p.id === id);
+  }
+
+  function nextPracticeId(step) {
+    const list = practicePuzzles(game.n);
+    if (list.length < 2) return null;
+    const k = practiceIndex(game.pid);
+    if (k < 0) return list[0].id;
+    return list[(k + step + list.length) % list.length].id;
+  }
+
   /* ------------------------------------------------------------------- game */
   const game = {
-    date: '', puzzle: null, n: 0, geo: null, cells: [],
+    mode: 'daily', date: '', pid: '', puzzle: null, n: 0, geo: null, cells: [],
     values: null, notes: null, givens: null, blocked: null, history: [],
     sel: -1,
     elapsed: 0, running: false, startTs: 0, solved: false,
     paused: false, isToday: false, submitted: false
   };
 
-  const stateKey = () => 'state.' + game.date;
+  const stateKey = () => (game.mode === 'practice'
+    ? 'state.practice.' + game.pid
+    : 'state.' + game.date);
   const elapsedNow = () => game.elapsed + (game.running ? Date.now() - game.startTs : 0);
 
   function save() {
@@ -436,6 +472,19 @@
     $('#winBar').hidden = true;
     $('#winTime').textContent = fmtTime(game.elapsed);
     $('#winBarTime').textContent = fmtTime(game.elapsed);
+    $('#nextBtn').hidden = game.mode !== 'practice';
+    if (game.mode === 'practice') {
+      const prev = bestFor(game.pid);
+      const best = prev === null ? game.elapsed : Math.min(prev, game.elapsed);
+      store.set('pb.' + game.pid, Math.round(best));
+      $('#submitBox').hidden = true;
+      setSubmitStatus(prev === null
+        ? 'First solve of this one — ' + fmtTime(best) + '.'
+        : (best < prev ? 'New best for this one: ' + fmtTime(best) + '.'
+          : 'Your best for this one is still ' + fmtTime(prev) + '.'));
+      renderMenu();
+      return afterWinPanel();
+    }
     $('#submitBox').hidden = !game.isToday;
     if (!game.isToday) {
       setSubmitStatus('Practice puzzle — times are only recorded for today\'s puzzle.');
@@ -449,6 +498,11 @@
       setSubmitStatus('');
       if (stored) submitScore();
     }
+    afterWinPanel();
+  }
+
+  function afterWinPanel() {
+    const panel = $('#winPanel');
     if (panel.scrollIntoView) {
       try { panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) { /* ignore */ }
     }
@@ -458,6 +512,11 @@
 
   /** Text shared with friends: the time, never the grid. */
   function shareText() {
+    if (game.mode === 'practice') {
+      return 'One Up practice (' + game.n + '×' + game.n + ' #'
+        + (practiceIndex(game.pid) + 1) + ') — solved in '
+        + fmtTime(game.elapsed) + '.';
+    }
     const when = game.isToday ? 'today' : 'the ' + game.date + ' puzzle';
     return 'One Up ' + when + ' (' + game.n + '×' + game.n + ') — solved in '
       + fmtTime(game.elapsed) + '.';
@@ -719,8 +778,8 @@
   }
 
   async function refreshLB() {
-    const day = game.date;
-    $('#lbDay').textContent = game.isToday ? '' : '(' + day + ')';
+    const day = (game.mode === 'daily' && game.date) ? game.date : todayStr();
+    $('#lbDay').textContent = day === todayStr() ? '' : '(' + day + ')';
     if (!lb.enabled) {
       renderLB(localScores(day), 'Global leaderboard is switched off in config.js — showing scores from this device.');
       return;
@@ -785,6 +844,15 @@
   }
 
   function setDayNav() {
+    if (game.mode === 'practice') {
+      const list = practicePuzzles(game.n);
+      const k = practiceIndex(game.pid);
+      $('#prevDay').disabled = k <= 0;
+      $('#nextDay').disabled = k >= list.length - 1;
+      $('#todayBtn').hidden = true;
+      return;
+    }
+    $('#todayBtn').hidden = false;
     const start = data.manifest.start;
     const last = addDays(start, data.manifest.days - 1);
     const today = todayStr();
@@ -802,10 +870,30 @@
 
   async function startDay(dateStr) {
     const puzzle = await loadPuzzle(dateStr);
+    beginGame(puzzle, { mode: 'daily', date: dateStr });
+  }
+
+  async function startPractice(pid) {
+    await loadPractice();
+    const puzzle = practice.ids.get(pid);
+    if (!puzzle) return;
+    beginGame(puzzle, { mode: 'practice', pid: pid });
+  }
+
+  /** Leave the current puzzle cleanly: bank the clock, then save. */
+  function parkGame() {
+    stopTimer();
+    if (game.geo && (game.elapsed > 0 || game.solved || game.history.length)) save();
+  }
+
+  function beginGame(puzzle, opts) {
+    parkGame();
+    game.mode = opts.mode;
     game.puzzle = puzzle;
-    game.date = dateStr;
+    game.date = opts.mode === 'daily' ? opts.date : '';
+    game.pid = opts.mode === 'practice' ? opts.pid : '';
     game.n = puzzle.n;
-    game.isToday = dateStr === todayStr();
+    game.isToday = game.mode === 'daily' && game.date === todayStr();
     game.blocked = new Uint8Array(puzzle.n * puzzle.n);
     (puzzle.x || []).forEach(([r, c]) => { game.blocked[r * puzzle.n + c] = 1; });
     game.geo = E.buildSegments(puzzle.n, puzzle.rw, puzzle.bw, game.blocked);
@@ -827,10 +915,20 @@
     });
     game.history = [];
 
-    $('#dateLabel').textContent = dateStr;
+    if (game.mode === 'practice') {
+      const idx = practiceIndex(game.pid);
+      $('#dateLabel').textContent = 'Practice ' + puzzle.n + '×' + puzzle.n
+        + ' #' + (idx + 1);
+      $('#dateLabel').title = 'Practice puzzle ' + (idx + 1) + ' of '
+        + practicePuzzles(puzzle.n).length;
+    } else {
+      $('#dateLabel').textContent = game.date;
+      $('#dateLabel').title = 'Click to go to today';
+    }
     $('#sizeLabel').textContent = puzzle.n + '×' + puzzle.n;
     applyClueChip();
     $('#winPanel').hidden = true;
+    $('#winBar').hidden = true;
     $('#submitBox').hidden = true;
     setSubmitStatus('');
     $('#pauseOverlay').hidden = true;
@@ -850,21 +948,197 @@
       }
     }
     if (restored && game.solved) {
-      game.submitted = !!store.get('submitted.' + dateStr);
+      const best = store.get('pb.' + game.pid);
       $('#winPanel').hidden = false;
       $('#winTime').textContent = fmtTime(game.elapsed);
-      if (!game.isToday) $('#submitBox').hidden = true;
-      else if (game.submitted) {
+      $('#winBarTime').textContent = fmtTime(game.elapsed);
+      $('#nextBtn').hidden = game.mode !== 'practice';
+      if (game.mode === 'practice') {
         $('#submitBox').hidden = true;
-        setSubmitStatus('Your time is on the leaderboard.');
+        setSubmitStatus(best
+          ? 'Practice puzzle — your best for this one: ' + fmtTime(best) + '.'
+          : 'Practice puzzle — solved in ' + fmtTime(game.elapsed) + '.');
+      } else {
+        game.submitted = !!store.get('submitted.' + game.date);
+        if (!game.isToday) $('#submitBox').hidden = true;
+        else if (game.submitted) {
+          $('#submitBox').hidden = true;
+          setSubmitStatus('Your time is on the leaderboard.');
+        }
       }
     }
-    showNotice(game.isToday ? '' : 'Practice puzzle from ' + dateStr + ' — times are only recorded for today.', 'info');
+    if (game.mode === 'daily' && !game.isToday) {
+      showNotice('Practice puzzle from ' + game.date + ' — times are only recorded for today.', 'info');
+    } else {
+      showNotice('');
+    }
     render();
     setDayNav();
-    refreshLB();
+    if (game.mode === 'daily') refreshLB();
   }
 
+  /* -------------------------------------------------------------- main menu */
+  function showMenu(show) {
+    if (show === !$('#menuView').hidden) return;
+    if (show) {
+      parkGame();
+      $('#menuView').hidden = false;
+      $('#game').hidden = true;
+      $('#notice').hidden = true;
+      renderMenu();
+    } else {
+      $('#menuView').hidden = true;
+      $('#game').hidden = false;
+      if (!game.paused && !game.solved && game.elapsed > 0) startTimer();
+      sizeBoard();
+      render();
+    }
+  }
+
+  const prettyDate = (d) => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const t = parseDate(d);
+    return t.getDate() + ' ' + months[t.getMonth()] + ' ' + t.getFullYear();
+  };
+
+  const clueWord = (c) => c + (c === 1 ? ' clue' : ' clues');
+
+  /** Rough label for the practice list: more clues means an easier start. */
+  const difficultyOf = (pz) => {
+    const clues = (pz.g || []).length;
+    return clues >= 6 ? 'gentle' : clues >= 3 ? 'medium' : 'tricky';
+  };
+
+  /** Best time saved on this device for one practice puzzle. */
+  /** Best time for one practice puzzle, or null when it has not been solved. */
+  const bestFor = (id) => {
+    const v = store.get('pb.' + id);
+    return typeof v === 'number' && isFinite(v) && v >= 0 ? v : null;
+  };
+
+  function miniBoard(p) {
+    const n = p.n;
+    const wrap = document.createElement('span');
+    wrap.className = 'thumb';
+    wrap.style.setProperty('--n', n);
+    const blk = new Set((p.x || []).map((rc) => rc[0] * n + rc[1]));
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const cell = document.createElement('i');
+        if (blk.has(r * n + c)) cell.className = 'blk';
+        else {
+          if (c < n - 1 && ((p.rw[r] >> c) & 1)) cell.classList.add('wr');
+          if (r < n - 1 && ((p.bw[r] >> c) & 1)) cell.classList.add('wb');
+        }
+        wrap.appendChild(cell);
+      }
+    }
+    return wrap;
+  }
+
+  function renderMenu() {
+    const t = todayStr();
+    const saved = store.get('state.' + t);
+    const puzzle = daily.today;
+    $('#menuSub').textContent = 'A daily puzzle by Rodolfo Kurchan · ' + prettyDate(t);
+
+    let sub = '';
+    let go = 'Play';
+    let badge = '';
+    if (puzzle) {
+      sub = puzzle.n + '×' + puzzle.n + ' · '
+        + clueWord((puzzle.g || []).length) + ' · ' + prettyDate(t);
+    }
+    if (saved && saved.solved) {
+      badge = 'solved';
+      sub += ' — solved in ' + fmtTime(saved.el || 0);
+      go = 'See grid';
+    } else if (saved && saved.el > 0) {
+      sub += ' — in progress, ' + fmtTime(saved.el);
+      go = 'Continue';
+    }
+    $('#menuDailyBadge').textContent = badge;
+    $('#menuDailySub').textContent = sub || prettyDate(t);
+    $('#menuDailyGo').textContent = go;
+    renderPractice();
+  }
+
+  function renderPractice() {
+    const sizes = (practice.data && practice.data.sizes) || [];
+    const pills = $('#menuSizes');
+    pills.innerHTML = '';
+    sizes.forEach((s) => {
+      const b = document.createElement('button');
+      b.className = 'sizepill';
+      b.dataset.n = s.n;
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', s.n === menuSize ? 'true' : 'false');
+      b.textContent = s.n + '×' + s.n;
+      b.addEventListener('click', () => {
+        menuSize = s.n;
+        store.set('menuSize', menuSize);
+        renderPractice();
+      });
+      pills.appendChild(b);
+    });
+
+    const list = $('#menuList');
+    list.innerHTML = '';
+    const size = sizes.find((s) => s.n === menuSize) || sizes[0];
+    if (!size) {
+      const p = document.createElement('p');
+      p.className = 'misub';
+      p.textContent = 'Practice puzzles could not be loaded.';
+      list.appendChild(p);
+      return;
+    }
+    size.puzzles.forEach((pz, idx) => {
+      const row = document.createElement('button');
+      row.className = 'prow';
+      row.dataset.pid = pz.id;
+      row.appendChild(miniBoard(pz));
+      const info = document.createElement('span');
+      info.className = 'pinfo';
+      const name = document.createElement('span');
+      name.className = 'pname';
+      name.textContent = pz.n + '×' + pz.n + ' #' + (idx + 1);
+      const meta = document.createElement('span');
+      meta.className = 'pmeta';
+      const blacks = (pz.x || []).length;
+      meta.textContent = clueWord((pz.g || []).length)
+        + (blacks ? ' · ' + blacks + (blacks === 1 ? ' black cell' : ' black cells') : '')
+        + ' · ' + difficultyOf(pz);
+      info.append(name, meta);
+      const best = bestFor(pz.id);
+      const pb = document.createElement('span');
+      pb.className = 'pbest ' + (best === null ? 'fresh' : 'done');
+      pb.textContent = best === null ? 'Play' : fmtTime(best);
+      row.append(info, pb);
+      row.addEventListener('click', () => { playPractice(pz.id); });
+      list.appendChild(row);
+    });
+  }
+
+  async function playPractice(pid) {
+    showMenu(false);
+    try {
+      await startPractice(pid);
+    } catch (err) {
+      showMenu(true);
+      showNotice('Could not load that practice puzzle.', 'error');
+    }
+  }
+
+  async function playDaily() {
+    showMenu(false);
+    try {
+      await startDay(todayStr());
+    } catch (err) {
+      showMenu(true);
+      showNotice('Could not load today\'s puzzle.', 'error');
+    }
+  }
   async function boot() {
     try {
       await loadManifest();
@@ -878,11 +1152,14 @@
     if (dayNumber(day) < dayNumber(start)) day = start;
     if (dayNumber(day) > dayNumber(last)) day = last;
     try {
+      daily.today = await loadPuzzle(day);
       await startDay(day);
     } catch (err) {
       showNotice('Could not load the puzzle for ' + day + '.', 'error');
       return;
     }
+    menuSize = store.get('menuSize', 6) || 6;
+    await loadPractice().catch(() => { /* the menu explains itself */ });
 
     $$('.tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.tab)));
     $('#soundIcon').textContent = audio.enabled ? '🔊' : '🔇';
@@ -897,7 +1174,7 @@
     $('#restartBtn').addEventListener('click', () => {
       if (!confirm('Restart this puzzle? Your progress and time will be lost.')) return;
       store.del(stateKey());
-      store.del('submitted.' + game.date);
+      if (game.mode === 'daily') store.del('submitted.' + game.date);
       game.elapsed = 0; game.running = false; game.startTs = 0;
       game.solved = false; game.submitted = false; game.paused = false;
       $('#winBar').hidden = true;
@@ -917,12 +1194,32 @@
       render();
     });
     $('#dateLabel').addEventListener('click', () => {
-      if (game.date !== todayStr()) startDay(todayStr()).catch(() => {});
+      if (game.mode === 'daily' && game.date !== todayStr()) {
+        startDay(todayStr()).catch(() => {});
+      }
     });
-    $('#dateLabel').title = 'Click to go to today';
-    $('#prevDay').addEventListener('click', () => startDay(addDays(game.date, -1)).catch(() => {}));
-    $('#nextDay').addEventListener('click', () => startDay(addDays(game.date, 1)).catch(() => {}));
+    const step = (by) => {
+      if (game.mode === 'practice') {
+        const id = nextPracticeId(by);
+        if (id) playPractice(id);
+        return;
+      }
+      startDay(addDays(game.date, by)).catch(() => {});
+    };
+    $('#prevDay').addEventListener('click', () => step(-1));
+    $('#nextDay').addEventListener('click', () => step(1));
     $('#todayBtn').addEventListener('click', () => startDay(todayStr()).catch(() => {}));
+
+    // --- main menu
+    $('#menuBtn').addEventListener('click', () => { selectTab('play'); showMenu(true); });
+    $('#menuDaily').addEventListener('click', playDaily);
+    $('#menuBack').addEventListener('click', () => showMenu(false));
+    $('#menuLbLink').addEventListener('click', () => { showMenu(false); selectTab('leaderboard'); });
+    $('#menuAboutLink').addEventListener('click', () => { showMenu(false); selectTab('about'); });
+    $('#nextBtn').addEventListener('click', () => {
+      const id = nextPracticeId(1);
+      if (id) playPractice(id);
+    });
     $('#lbRefresh').addEventListener('click', refreshLB);
     $('#submitBtn').addEventListener('click', submitScore);
     $('#shareBtn').addEventListener('click', shareTime);
@@ -955,6 +1252,7 @@
       if (document.hidden && game.running && !game.solved && !game.paused) setPaused(true);
     });
 
+    showMenu(true);
     setInterval(updateTimer, 120);
     window.addEventListener('resize', sizeBoard);
     window.addEventListener('orientationchange', () => setTimeout(sizeBoard, 150));

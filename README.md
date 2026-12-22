@@ -14,7 +14,10 @@ it nicer to play on a screen:
   hold no number and act as walls;
 * **undo next to Restart**, a **global leaderboard**, a **pause** that hides the
   grid, sounds, a **share** button when you finish, and a layout that keeps the
-  whole grid plus both number rows on screen.
+  whole grid plus both number rows on screen;
+* **a main menu** with today's puzzle in one click and a **practice pool** —
+  six extra puzzles in each of 6×6, 7×7, 8×8 and 9×9, played any time, in any
+  order, never on the leaderboard.
 
 * Play: **https://dimkadimon.github.io/OneUp/** — no login, no install.
 * One puzzle per day, always with **exactly one solution**.
@@ -82,9 +85,30 @@ The grid is sized to the viewport: on a phone the board, the place row and the
 hint row always fit without scrolling, with the calendar (the date and its
 arrows) kept in the header.
 
+### The main menu
+
+The page opens on the menu: *Today's puzzle* in one tap, then the practice pool.
+The ☰ button in the header (or *← Back to the board*) brings it back at any time.
+The menu shows what you have already done — today's card switches from *Play* to
+*Continue* while a solve is in progress and *See grid* once it is finished, and
+every practice row shows your best time for that puzzle.
+
+### Practice
+
+Six puzzles of every size 6×6, 7×7, 8×8 and 9×9, picked to be varied: no-clue
+openings through heavily hinted ones, grids with and without black cells, and
+wall patterns chosen to look different from one another rather than six copies
+of the same staircase. Every one is verified to have exactly one solution and to
+fall to singles alone.
+
+Practice runs are **untimed for the leaderboard** — nothing is submitted
+anywhere; the clock runs as usual and your best time for that puzzle is kept on
+the device and shown in the menu. The header arrows step through the puzzles of
+the size you are playing, and finishing offers *Next practice puzzle*.
+
 ### The three tabs
 
-* **Play** — the board, the two number rows and the win panel.
+* **Play** — the menu, then the board, the two number rows and the win panel.
 * **Leaderboard** — today's fastest solvers (and the name saved on your device).
 * **About** — the rules, a small picture of an annotated board, and the credit
   for the original game.
@@ -189,6 +213,26 @@ last argument is the number of worker processes.
 node-capped DFS, solution counting) and is reused by the generator, the verifier
 and the tile library.
 
+### The practice pool
+
+`puzzles/practice.json` holds 24 extra puzzles — six each of 6, 7, 8 and 9 —
+built with the same machinery as the daily set but chosen for variety instead of
+a date: at least two clues, no two picks sharing most of their wall pattern, and
+at least one puzzle per size from every clue band (2–3, 4–5, 6–7, 8+). They are
+re-solved from scratch by `tools/verify_practice.py`, which checks uniqueness,
+singles-solvability, the absence of walled-in cells and that the sizes are all
+represented:
+
+```bash
+python3 tools/generate_practice.py puzzles/practice.json 6 606 2
+python3 tools/verify_practice.py
+python3 tools/practice_overview.py     # rewrites practice_overview.html
+```
+
+[`practice_overview.html`](practice_overview.html) renders all 24 grids on one
+page — walls, black cells and clues included — so the pool can be reviewed at a
+glance (it is linked from the menu as *All grids*).
+
 ### A note on variety
 
 One Up is unforgiving: a value v needs a row segment *and* a column segment of
@@ -210,12 +254,17 @@ app.js                     game shell: board, two number rows, timer, pause,
                            sounds, leaderboard, win flow
 engine.js                  pure rules: segments, conflicts, win detection
 config.js                  leaderboard configuration
-puzzles/                   one JSON file per month + manifest.json (1096 puzzles)
+puzzles/                   one JSON file per month + manifest.json (1096 puzzles),
+                           plus practice.json (the 24-puzzle practice pool)
 tools/solver.py            constraint solver
 tools/generate_daily.py    puzzle generator (tilings + softening + holes + clues)
 tools/trim_clues.py        drops surplus clues from the shipped set
 tools/verify.py            independent verifier (uniqueness, size cycle, no
                            walled-in cells)
+tools/generate_practice.py builds the practice pool (puzzles/practice.json)
+tools/verify_practice.py   independent verifier for the practice pool
+tools/practice_overview.py renders every practice grid into practice_overview.html
+practice_overview.html     the review page for the practice pool
 tools/tiles.json           verified tile layouts
 tools/test_engine.js       node tests for engine.js
 ```
