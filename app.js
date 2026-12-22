@@ -454,10 +454,24 @@
       for (let i = 0; i < (tries || 3); i++) {
         try { return await fn(); } catch (e) {
           err = e;
-          await new Promise((r) => setTimeout(r, 200 * (i + 1)));
+          const wait = 150 * Math.pow(2, i) + Math.random() * 120;
+          await new Promise((r) => setTimeout(r, wait));
         }
       }
       throw err;
+    }
+
+    // The public key store answers 503 now and then — and its 503s carry no
+    // CORS headers, so the browser hands us a bare network error. Read shards a
+    // few at a time instead of all at once and retry more patiently.
+    async function inBatches(items, size, fn) {
+      const out = [];
+      for (let i = 0; i < items.length; i += size) {
+        const slice = items.slice(i, i + size);
+        const got = await Promise.all(slice.map(fn));
+        out.push(...got);
+      }
+      return out;
     }
 
     const kv = {
@@ -496,10 +510,11 @@
           if (!r.ok) throw new Error('kv read ' + r.status);
           const txt = await r.text();
           try { return JSON.parse(txt) || ''; } catch (e) { return ''; }
-        }, 2).catch(() => null);
+        }, 4).catch(() => null);
       },
       async read(day) {
-        const raw = await Promise.all(Array.from({ length: SHARDS }, (_, k) => kv.readShard(day, k)));
+        const raw = await inBatches(Array.from({ length: SHARDS }, (_, k) => k), 3,
+          (k) => kv.readShard(day, k));
         if (raw.every((x) => x === null)) throw new Error('kv unavailable');
         let entries = [];
         for (const s of raw) if (s) entries = entries.concat(kv.parse(s));
