@@ -1236,11 +1236,17 @@
     }
   }
   async function boot() {
-    // ?reset=1 — wipe this device's saved puzzles, times and scores
-    if (new URLSearchParams(location.search).get('reset') === '1') {
+    // ?reset=1 — wipe this device's saved puzzles, times and scores;
+    // ?reset=day — wipe only the daily puzzle's state (practice bests stay)
+    const resetQ = new URLSearchParams(location.search).get('reset');
+    if (resetQ === '1' || resetQ === 'day') {
       try {
         Object.keys(localStorage).forEach((k) => {
-          if (k.indexOf('oneup.') === 0) localStorage.removeItem(k);
+          if (k.indexOf('oneup.') !== 0) return;
+          const dailyKey = k.indexOf('oneup.state.20') === 0
+            || k.indexOf('oneup.submitted.20') === 0
+            || k.indexOf('oneup.local.20') === 0;
+          if (resetQ === '1' || dailyKey) localStorage.removeItem(k);
         });
       } catch (e) { /* ignore */ }
       history.replaceState(null, '', location.pathname + location.hash);
