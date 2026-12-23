@@ -203,7 +203,7 @@ main { flex: 1; width: 100%; max-width: 980px; margin: 0 auto; padding: clamp(8p
   -webkit-tap-highlight-color: transparent;
   transition: background .1s ease;
 }
-.cell:nth-child(even) { background: var(--cell-alt); }
+.cell.alt { background: var(--cell-alt); }   /* checkerboard, set per cell so odd sizes line up too */
 .cell.wr { border-right: 3px solid var(--wall); }
 .cell.wb { border-bottom: 3px solid var(--wall); }
 .cell:hover { background: #eef4ff; }

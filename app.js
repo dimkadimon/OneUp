@@ -233,6 +233,7 @@
         cell.setAttribute('role', 'gridcell');
         if (c < n - 1 && ((game.puzzle.rw[r] >> c) & 1)) cell.classList.add('wr');
         if (r < n - 1 && ((game.puzzle.bw[r] >> c) & 1)) cell.classList.add('wb');
+        if ((r + c) % 2) cell.classList.add('alt');   // checkerboard, any size
         if (game.blocked[i]) {
           cell.classList.add('blk');
           cell.setAttribute('aria-label', 'black cell');
@@ -357,6 +358,49 @@
     render();
   }
 
+  /** Restart: practice wipes the clock too, the daily keeps counting.
+      A finished daily is final — no restart after the win. */
+  function restartPuzzle() {
+    if (game.mode === 'daily' && game.solved) return;
+    const daily = game.mode === 'daily';
+    const msg = daily
+      ? 'Clear the grid? Your numbers and hints go — the clock keeps running.'
+      : 'Restart this puzzle? Your progress and time will be lost.';
+    if (!confirm(msg)) return;
+    if (daily) {
+      // clear the grid but leave the clock exactly as it is
+      game.values = new Int16Array(game.n * game.n);
+      game.notes = new Int16Array(game.n * game.n);
+      (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
+      game.history = [];
+      game.solved = false;
+      game.sel = -1;
+      for (let i = 0; i < game.n * game.n; i++) {
+        if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
+      }
+      save();
+    } else {
+      store.del(stateKey());
+      game.elapsed = 0; game.running = false; game.startTs = 0;
+      game.solved = false; game.submitted = false; game.paused = false;
+      game.values = new Int16Array(game.n * game.n);
+      game.notes = new Int16Array(game.n * game.n);
+      game.history = [];
+      game.sel = -1;
+      (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
+      for (let i = 0; i < game.n * game.n; i++) {
+        if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
+      }
+    }
+    game.paused = false;
+    $('#winPanel').hidden = true;
+    $('#pauseOverlay').hidden = true;
+    $('#board').classList.remove('hidden-grid');
+    $('#pauseIcon').textContent = '❚❚';
+    setSubmitStatus('');
+    render();
+  }
+
   function place(v) {
     const i = game.sel;
     if (!editable(i) || isClue(i)) return;
@@ -429,6 +473,7 @@
     }
     $('#undoBtn').disabled = !game.history.length;
     $('#clearBtn').disabled = !!game.solved;   // nothing left to clear after a win
+    $('#restartBtn').hidden = game.mode === 'daily' && game.solved;   // a finished daily is final
     renderPads();
     updateTimer();
   }
@@ -1275,45 +1320,7 @@
     $('#resumeBtn').addEventListener('click', () => setPaused(false));
     $('#clearBtn').addEventListener('click', () => { clearCell(); });
     $('#undoBtn').addEventListener('click', undo);
-    $('#restartBtn').addEventListener('click', () => {
-      const daily = game.mode === 'daily';
-      const msg = daily
-        ? 'Clear the grid? Your numbers and hints go — the clock keeps running.'
-        : 'Restart this puzzle? Your progress and time will be lost.';
-      if (!confirm(msg)) return;
-      if (daily) {
-        // clear the grid but leave the clock exactly as it is
-        game.values = new Int16Array(game.n * game.n);
-        game.notes = new Int16Array(game.n * game.n);
-        (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
-        game.history = [];
-        game.solved = false;
-        game.sel = -1;
-        for (let i = 0; i < game.n * game.n; i++) {
-          if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
-        }
-        save();
-      } else {
-        store.del(stateKey());
-        game.elapsed = 0; game.running = false; game.startTs = 0;
-        game.solved = false; game.submitted = false; game.paused = false;
-        game.values = new Int16Array(game.n * game.n);
-        game.notes = new Int16Array(game.n * game.n);
-        game.history = [];
-        game.sel = -1;
-        (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
-        for (let i = 0; i < game.n * game.n; i++) {
-          if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
-        }
-      }
-      game.paused = false;
-      $('#winPanel').hidden = true;
-      $('#pauseOverlay').hidden = true;
-      $('#board').classList.remove('hidden-grid');
-      $('#pauseIcon').textContent = '❚❚';
-      setSubmitStatus('');
-      render();
-    });
+    $('#restartBtn').addEventListener('click', restartPuzzle);
     $('#dateLabel').addEventListener('click', () => {
       if (game.mode === 'daily' && game.date !== todayStr()) {
         startDay(todayStr()).catch(() => {});
@@ -1348,6 +1355,21 @@
       }
       if (e.key === 'p' || e.key === 'P') {
         togglePause();
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'u' || e.key === 'U') {
+        undo();
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'r' || e.key === 'R') {
+        restartPuzzle();
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        clearCell();
         e.preventDefault();
         return;
       }
