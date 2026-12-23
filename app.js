@@ -249,7 +249,8 @@
 
         cell.addEventListener('pointerdown', (ev) => {
           ev.preventDefault();
-          if (game.paused || game.blocked[i]) return;
+          if (game.paused) return;
+          if (game.blocked[i]) { flashPadHint('Black cells hold no number.'); return; }
           select(i);
         });
         board.appendChild(cell);
@@ -432,6 +433,18 @@
     updateTimer();
   }
 
+  let hintTimer = 0;
+
+  /** A short-lived message under the number rows (why a cell takes no input). */
+  function flashPadHint(text) {
+    const el = $('#padHint');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => { hintTimer = 0; renderPads(); }, 2600);
+  }
+
   function renderPads() {
     const i = game.sel;
     const current = i >= 0 ? game.values[i] : 0;
@@ -443,7 +456,17 @@
       b.classList.toggle('active', idx + 1 === current);
       b.disabled = locked || clue;
     });
-    $$('#noteKeys .key').forEach((b) => { b.disabled = locked || !canNote; });
+    $$('#noteKeys .key').forEach((b, idx) => {
+      b.disabled = locked || !canNote;
+      // light up the pencil notes already written on the selected cell
+      b.classList.toggle('on', i >= 0 && !!((game.notes[i] || 0) & (1 << (idx + 1))));
+    });
+    const hint = $('#padHint');
+    if (hint && !hintTimer) {
+      const msg = (clue && !locked) ? 'Amber clue — fixed, it can\u2019t be changed.' : '';
+      hint.textContent = msg;
+      hint.hidden = !msg;
+    }
   }
 
   const fmtTime = (ms) => {
@@ -1017,9 +1040,16 @@
     buildBoard();
     buildPads();
     if (!restored || !game.solved) {
-      for (let i = 0; i < puzzle.n * puzzle.n; i++) {
-        if (!game.givens[i] && !game.values[i] && !game.blocked[i]) { game.sel = i; break; }
+      // first empty cell; if the board is full but not won (all wrong), fall
+      // back to any editable cell so the number rows always have a target
+      let pick = -1;
+      for (let i = 0; i < puzzle.n * puzzle.n && pick < 0; i++) {
+        if (!game.givens[i] && !game.values[i] && !game.blocked[i]) pick = i;
       }
+      for (let i = 0; i < puzzle.n * puzzle.n && pick < 0; i++) {
+        if (!game.givens[i] && !game.blocked[i]) pick = i;
+      }
+      if (pick >= 0) game.sel = pick;
     }
     if (restored && game.solved) {
       const best = store.get('pb.' + game.pid);
@@ -1206,6 +1236,15 @@
     }
   }
   async function boot() {
+    // ?reset=1 — wipe this device's saved puzzles, times and scores
+    if (new URLSearchParams(location.search).get('reset') === '1') {
+      try {
+        Object.keys(localStorage).forEach((k) => {
+          if (k.indexOf('oneup.') === 0) localStorage.removeItem(k);
+        });
+      } catch (e) { /* ignore */ }
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
     try {
       await loadManifest();
     } catch (err) {
@@ -1280,8 +1319,8 @@
     $('#menuBtn').addEventListener('click', () => { selectTab('play'); showMenu(true); });
     $('#menuDaily').addEventListener('click', playDaily);
     $('#menuBack').addEventListener('click', () => showMenu(false));
-    $('#menuLbLink').addEventListener('click', () => { showMenu(false); selectTab('leaderboard'); });
-    $('#menuAboutLink').addEventListener('click', () => { showMenu(false); selectTab('about'); });
+    $('#lbBack').addEventListener('click', () => selectTab('play'));
+    $('#aboutBack').addEventListener('click', () => selectTab('play'));
     $('#nextBtn').addEventListener('click', () => {
       const id = nextPracticeId(1);
       if (id) playPractice(id);
@@ -1308,8 +1347,6 @@
         if (e.key === 'Enter') { e.preventDefault(); if (sel === '#nameInput') submitScore(); else el.blur(); }
       });
     });
-    // no link to the code repository: the site stands on its own
-
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && game.running && !game.solved && !game.paused) setPaused(true);
     });

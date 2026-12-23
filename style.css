@@ -61,7 +61,7 @@ button.brand:hover:not(:disabled) { background: var(--accent-soft); border-color
 .logo {
   display: grid; place-items: center;
   width: 28px; height: 28px;
-  border-radius: 8px;
+  border-radius: 50%;
   background: linear-gradient(160deg, #3b82f6, #1d4ed8);
   color: #fff; font-weight: 800; font-size: 16px;
 }
@@ -72,7 +72,7 @@ button.brand:hover:not(:disabled) { background: var(--accent-soft); border-color
 #dateLabel { cursor: pointer; }
 .pno { color: var(--accent); }
 .datebox #dateLabel {
-  font-weight: 700; font-size: 14px; white-space: nowrap;
+  font-weight: 750; font-size: 15.5px; white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .cal {
@@ -99,7 +99,6 @@ button.brand:hover:not(:disabled) { background: var(--accent-soft); border-color
   font-weight: 750;
   min-width: 66px;
   text-align: right;
-  margin-right: 18px;   /* keep the clock clear of the pause button */
 }
 .timer.paused { color: var(--muted); }
 
@@ -144,22 +143,16 @@ button.primary {
 }
 button.primary:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
 
-/* -------------------------------------------------------------------- tabs */
-.tabs {
-  display: flex; gap: 4px;
-  padding: 5px clamp(10px, 2.4vw, 22px);
-  background: var(--card);
-  border-bottom: 1px solid var(--line);
-  position: sticky; top: 0; z-index: 20;
-}
+/* -------- section tabs: they live in the main menu only --------------- */
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 13px; }
 .tab {
-  font-size: 13.5px; font-weight: 600;
-  padding: 5px 12px;
-  border: 0; border-radius: 8px;
-  background: transparent; color: var(--ink-soft);
+  font-size: 13.5px; font-weight: 700;
+  padding: 6px 15px;
+  border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--card); color: var(--ink-soft);
 }
-.tab:hover { color: var(--ink); background: var(--bg); }
-.tab.active { background: var(--accent-soft); color: var(--accent); }
+.tab:hover { color: var(--ink); background: #f3f7ff; border-color: #a9bdd8; }
+.tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* ------------------------------------------------------------------ layout */
 main { flex: 1; width: 100%; max-width: 980px; margin: 0 auto; padding: clamp(8px, 1.8vw, 18px); }
@@ -168,6 +161,12 @@ main { flex: 1; width: 100%; max-width: 980px; margin: 0 auto; padding: clamp(8p
 .tabpanel[hidden] { display: none; }
 
 .game { display: flex; flex-direction: column; gap: 8px; }
+
+/* puzzle name + clock, directly above the board */
+.puzzlehead {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 1px 3px;
+}
 
 /* ------------------------------------------------------------------- board */
 .boardwrap { position: relative; display: flex; justify-content: center; align-items: center; }
@@ -285,27 +284,13 @@ main { flex: 1; width: 100%; max-width: 980px; margin: 0 auto; padding: clamp(8p
 }
 .padnotes { background: #fafcff; border-style: dashed; }
 
-.padlabel {
-  display: flex; align-items: center; gap: 5px;
-  font-size: 10.5px; font-weight: 800;
-  letter-spacing: .6px; text-transform: uppercase;
-  color: var(--ink-soft);
-  flex: 0 0 auto;
-  width: 58px;
-  cursor: help;
-}
-.padnotes .padlabel { color: var(--note); }
-.swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex: 0 0 auto; }
-.swatch.place { background: var(--accent); }
-.swatch.note { background: #fff; border: 2px dashed var(--note); }
-
 .keys { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; flex: 1 1 auto; min-width: 0; }
 
 .key {
   font: inherit;
-  font-size: clamp(15px, 2vw, 19px);
+  font-size: clamp(17px, 2.4vw, 22px);
   font-weight: 700;
-  padding: 8px 0;
+  padding: 11px 0;
   border-radius: 9px;
   border: 1px solid var(--line-strong);
   background: #fff;
@@ -319,14 +304,19 @@ main { flex: 1; width: 100%; max-width: 980px; margin: 0 auto; padding: clamp(8p
 .key.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
 .notekey {
-  font-size: clamp(12px, 1.6vw, 15px);
+  font-size: clamp(14px, 1.9vw, 17px);
   font-weight: 600;
-  padding: 6px 0;
+  padding: 9px 0;
   color: var(--note);
   background: #fff;
   border-style: dashed;
 }
 .notekey:hover:not(:disabled) { background: #f2f8ff; border-color: var(--note); }
+.notekey.on {
+  background: var(--note); border-color: var(--note);
+  color: #fff; font-weight: 800;
+}
+.notekey.on:hover:not(:disabled) { background: #41628a; border-color: #41628a; color: #fff; }
 
 /* ------------------------------------------------------------------ undobar */
 .undobar { display: flex; gap: 7px; align-items: center; margin-top: 9px; }
@@ -395,6 +385,9 @@ main { flex: 1; width: 100%; max-width: 980px; margin: 0 auto; padding: clamp(8p
 .lb .tm { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--ink); }
 .lb li.empty { display: block; color: var(--muted); font-size: 13.5px; background: none; }
 
+/* why a selected cell takes no input */
+.padhint { margin: -1px 3px 0; font-size: 12.5px; color: var(--muted); }
+
 .notice {
   padding: 9px 13px; border-radius: 10px; font-size: 13px;
   border: 1px solid #c9dcff; background: #eef4ff; color: #1e3a70;
@@ -432,9 +425,8 @@ footer a:hover { text-decoration: underline; }
   .timer { font-size: 15px; min-width: 54px; }
   .tools { gap: 2px; }
   button.icon { min-width: 30px; padding: 5px 7px; font-size: 14px; }
-  .padlabel { width: 44px; font-size: 9px; letter-spacing: .3px; }
   .pad { padding: 5px 6px; gap: 6px; }
-  .key { padding: 7px 0; }
+  .key { padding: 9px 0; }
   main { padding: 6px 8px; }
   .game { gap: 6px; }
   footer { font-size: 11.5px; padding: 10px; }
