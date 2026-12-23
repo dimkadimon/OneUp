@@ -23,7 +23,7 @@
   </div>
 
   <div class="tools">
-    <button class="icon" id="pauseBtn" title="Pause — hides the grid (P)" aria-label="Pause">
+    <button class="icon" id="pauseBtn" title="Pause — hides the grid" aria-label="Pause">
       <span id="pauseIcon">❚❚</span>
     </button>
     <button class="icon" id="soundBtn" title="Sound on/off" aria-label="Sound">
@@ -201,6 +201,14 @@
       the cell. Hints are only your own notes — they never affect the puzzle.
       Tap the same number again to erase it, and a hint button that is filled
       in is already written on the selected cell.</p>
+      <p><strong>Clear cell</strong> wipes the number and the hints out of the
+      selected cell — clues stay put. <strong>Restart</strong> clears the whole
+      grid back to the clues: on a practice puzzle the clock also goes back to
+      zero, while the daily's clock keeps running.</p>
+      <p><strong>On a keyboard:</strong> press digits 1–9 to place a number in
+      the selected cell, hold Shift and press a digit to pencil in a hint, use
+      the arrow keys to move the selection around the grid, and press P to
+      pause.</p>
       <figure class="example">
         <img src="about-game.png" alt="The game in play: a selected cell with placed numbers, pencil notes, and the two number rows below the board">
         <figcaption>Top row: solid number buttons place numbers in the selected
@@ -217,7 +225,7 @@
 <footer>
   <span>One Up — a daily puzzle by Rodolfo Kurchan, implemented by dimkadimon.
     · <a href="https://github.com/dimkadimon/OneUp" target="_blank" rel="noopener">source code on GitHub</a></span>
-  <span>One unique solution per day · puzzles verified offline · MIT licence</span>
+  <span>One unique solution per day · MIT licence</span>
 </footer>
 
 <script src="config.js"></script>

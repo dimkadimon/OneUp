@@ -964,13 +964,6 @@
     beginGame(puzzle, { mode: 'daily', date: dateStr });
   }
 
-  async function startPractice(pid) {
-    await loadPractice();
-    const puzzle = practice.ids.get(pid);
-    if (!puzzle) return;
-    beginGame(puzzle, { mode: 'practice', pid: pid });
-  }
-
   /** Leave the current puzzle cleanly: bank the clock, then save. */
   function parkGame() {
     stopTimer();
@@ -1023,7 +1016,6 @@
       document.title = 'One Up #' + no + ' — ' + prettyDate(game.date);
     }
     $('#sizeLabel').textContent = puzzle.n + '×' + puzzle.n;
-    $('#restartBtn').hidden = game.mode === 'daily';   // today's puzzle: one go
     applyClueChip();
     $('#winPanel').hidden = true;
     $('#submitBox').hidden = true;
@@ -1033,10 +1025,7 @@
     $('#board').classList.remove('hidden-grid');
 
     const restored = restore();
-    if (restored && !game.solved && game.elapsed > 0) {
-      game.running = true;
-      game.startTs = Date.now();
-    }
+    // a restored puzzle comes back paused — the clock restarts with the next move
     buildBoard();
     buildPads();
     if (!restored || !game.solved) {
@@ -1217,9 +1206,12 @@
   }
 
   async function playPractice(pid) {
-    showMenu(false);
     try {
-      await startPractice(pid);
+      await loadPractice();                    // fetch while the menu is still up
+      const puzzle = practice.ids.get(pid);
+      if (!puzzle) throw new Error('missing practice puzzle ' + pid);
+      showMenu(false);                         // hide + start in one synchronous step
+      beginGame(puzzle, { mode: 'practice', pid: pid });
     } catch (err) {
       showMenu(true);
       showNotice('Could not load that practice puzzle.', 'error');
@@ -1227,9 +1219,10 @@
   }
 
   async function playDaily() {
-    showMenu(false);
     try {
-      await startDay(todayStr());
+      const puzzle = await loadPuzzle(todayStr());   // fetch while the menu is still up
+      showMenu(false);                              // hide + start in one synchronous step
+      beginGame(puzzle, { mode: 'daily', date: todayStr() });
     } catch (err) {
       showMenu(true);
       showNotice('Could not load today\'s puzzle.', 'error');
@@ -1283,20 +1276,37 @@
     $('#clearBtn').addEventListener('click', () => { clearCell(); });
     $('#undoBtn').addEventListener('click', undo);
     $('#restartBtn').addEventListener('click', () => {
-      if (game.mode === 'daily') return;          // one attempt at today's puzzle
-      if (!confirm('Restart this puzzle? Your progress and time will be lost.')) return;
-      store.del(stateKey());
-      if (game.mode === 'daily') store.del('submitted.' + game.date);
-      game.elapsed = 0; game.running = false; game.startTs = 0;
-      game.solved = false; game.submitted = false; game.paused = false;
-      game.values = new Int16Array(game.n * game.n);
-      game.notes = new Int16Array(game.n * game.n);
-      game.history = [];
-      game.sel = -1;
-      (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
-      for (let i = 0; i < game.n * game.n; i++) {
-        if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
+      const daily = game.mode === 'daily';
+      const msg = daily
+        ? 'Clear the grid? Your numbers and hints go — the clock keeps running.'
+        : 'Restart this puzzle? Your progress and time will be lost.';
+      if (!confirm(msg)) return;
+      if (daily) {
+        // clear the grid but leave the clock exactly as it is
+        game.values = new Int16Array(game.n * game.n);
+        game.notes = new Int16Array(game.n * game.n);
+        (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
+        game.history = [];
+        game.solved = false;
+        game.sel = -1;
+        for (let i = 0; i < game.n * game.n; i++) {
+          if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
+        }
+        save();
+      } else {
+        store.del(stateKey());
+        game.elapsed = 0; game.running = false; game.startTs = 0;
+        game.solved = false; game.submitted = false; game.paused = false;
+        game.values = new Int16Array(game.n * game.n);
+        game.notes = new Int16Array(game.n * game.n);
+        game.history = [];
+        game.sel = -1;
+        (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
+        for (let i = 0; i < game.n * game.n; i++) {
+          if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
+        }
       }
+      game.paused = false;
       $('#winPanel').hidden = true;
       $('#pauseOverlay').hidden = true;
       $('#board').classList.remove('hidden-grid');
@@ -1320,6 +1330,40 @@
     $('#prevDay').addEventListener('click', () => step(-1));
     $('#nextDay').addEventListener('click', () => step(1));
     $('#todayBtn').addEventListener('click', () => startDay(todayStr()).catch(() => {}));
+
+    // --- keyboard: digits place, shift+digits hint, arrows move, P pauses.
+    //     Deliberately silent in the UI — the About tab explains the keys.
+    document.addEventListener('keydown', (e) => {
+      if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+      if (!$('#menuView').hidden) return;                 // game not on screen
+      if (!$('#winPanel').hidden || !$('#pauseOverlay').hidden) return;
+      if (!game.geo || game.solved || game.paused) return;
+      const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code || '');
+      if (digit) {
+        const v = +digit[1];
+        if (v > game.n) return;
+        if (e.shiftKey) toggleNote(v); else place(v);
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'p' || e.key === 'P') {
+        togglePause();
+        e.preventDefault();
+        return;
+      }
+      if (e.key && e.key.indexOf('Arrow') === 0) {
+        if (game.sel < 0) game.sel = 0;
+        const n = game.n;
+        let i = game.sel;
+        if (e.key === 'ArrowLeft' && i % n > 0) i--;
+        else if (e.key === 'ArrowRight' && i % n < n - 1) i++;
+        else if (e.key === 'ArrowUp' && i >= n) i -= n;
+        else if (e.key === 'ArrowDown' && i < n * (n - 1)) i += n;
+        game.sel = i;
+        render();
+        e.preventDefault();
+      }
+    });
 
     // --- main menu
     $('#menuBtn').addEventListener('click', () => { selectTab('play'); showMenu(true); });
