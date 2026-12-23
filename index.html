@@ -54,7 +54,7 @@
 
         <button class="menuitem" id="menuDaily">
           <span class="mileft">
-            <span class="mititle">Today's puzzle<span class="mibadge" id="menuDailyBadge"></span></span>
+            <span class="mititle">Today's puzzle<span id="menuDailyNo"></span><span class="mibadge" id="menuDailyBadge"></span></span>
             <span class="misub" id="menuDailySub">…</span>
           </span>
           <span class="migo" id="menuDailyGo">Play</span>
@@ -115,6 +115,7 @@
     <section class="panel winpanel" id="winPanel" hidden>
       <h2>Solved 🎉</h2>
       <p class="big"><span id="winTime">0:00.0</span></p>
+      <p class="winstats" id="winStats" hidden></p>
       <div id="submitBox">
         <label class="field">
           <span>Your name</span>
@@ -142,6 +143,7 @@
       </div>
       <p class="status" id="lbStatus">loading…</p>
       <ol class="lb" id="lbList"></ol>
+      <p class="lbmine" id="lbMine" hidden></p>
       <label class="field inline">
         <span>Your name (saved on this device)</span>
         <input id="nameInput2" type="text" maxlength="14" placeholder="e.g. dima" spellcheck="false">
@@ -193,8 +195,7 @@
 </main>
 
 <footer>
-  <span>One Up — a daily puzzle by Rodolfo Kurchan, implemented by
-  <a href="https://github.com/dimkadimon" target="_blank" rel="noopener">dimkadimon</a>.</span>
+  <span>One Up — a daily puzzle by Rodolfo Kurchan, implemented by dimkadimon.</span>
   <span>One unique solution per day · puzzles verified offline · MIT licence</span>
 </footer>
 

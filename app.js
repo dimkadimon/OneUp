@@ -27,7 +27,14 @@
   /* ------------------------------------------------------------------ dates */
   const pad2 = (n) => String(n).padStart(2, '0');
   const iso = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
-  const todayStr = () => iso(new Date());
+  /* The daily puzzle is released at 10:00 Brisbane time. Queensland does not
+     observe daylight saving, so AEST is a constant UTC+10 and 10:00 Brisbane
+     is midnight UTC — "today" is therefore the UTC date. */
+  const todayStr = () => {
+    const d = new Date();
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-'
+      + pad2(d.getUTCDate());
+  };
   const parseDate = (s) => { const a = s.split('-').map(Number); return new Date(a[0], a[1] - 1, a[2]); };
   const addDays = (s, d) => { const t = parseDate(s); t.setDate(t.getDate() + d); return iso(t); };
   const dayNumber = (s) => {
@@ -106,6 +113,10 @@
   /* ------------------------------------------------------------------- data */
   const data = { manifest: null, months: new Map() };
 
+  /** Daily puzzle number: #1 on the first day of the calendar, #2 next, ... */
+  const dailyNo = (dateStr) => (data.manifest
+    ? dayNumber(dateStr) - dayNumber(data.manifest.start) + 1 : null);
+
   async function loadManifest() {
     const r = await fetch('puzzles/manifest.json', { cache: 'no-store' });
     if (!r.ok) throw new Error('manifest ' + r.status);
@@ -122,6 +133,20 @@
     const found = data.months.get(month).find((p) => p.d === dateStr);
     if (!found) throw new Error('no puzzle for ' + dateStr);
     return found;
+  }
+
+  /** Today's file is published at 10:00 Brisbane; a load right on the dot can
+      beat the publish by a few seconds, so today alone is retried briefly. */
+  async function loadPuzzleWithRetry(dateStr) {
+    for (let i = 0; ; i++) {
+      try {
+        return await loadPuzzle(dateStr);
+      } catch (err) {
+        if (i >= 4 || dateStr !== todayStr()) throw err;
+        showNotice("Waiting for today's puzzle…", 'info');
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
   }
 
   /* --------------------------------------------------------------- practice */
@@ -473,6 +498,7 @@
     panel.hidden = false;
     $('#winTime').textContent = fmtTime(game.elapsed);
     $('#nextBtn').hidden = game.mode !== 'practice';
+    if (game.mode === 'daily') updateWinStats();
     if (game.mode === 'practice') {
       const prev = bestFor(game.pid);
       const best = prev === null ? game.elapsed : Math.min(prev, game.elapsed);
@@ -514,7 +540,7 @@
   function shareText() {
     const label = game.mode === 'practice'
       ? game.n + '×' + game.n + ' #' + (practiceIndex(game.pid) + 1)
-      : game.date;
+      : '#' + dailyNo(game.date);
     return 'I solved puzzle ' + label + ' in ' + fmtTime(game.elapsed) + ' time';
   }
 
@@ -740,7 +766,7 @@
     const list = $('#lbList');
     list.innerHTML = '';
     const mine = store.get('name', '');
-    entries.slice(0, 20).forEach((e, idx) => {
+    entries.slice(0, 10).forEach((e, idx) => {
       const li = document.createElement('li');
       if (mine && e.name === mine) li.className = 'mine';
       const rank = document.createElement('span');
@@ -761,7 +787,30 @@
       li.textContent = 'No times yet today — be the first!';
       list.appendChild(li);
     }
+    const mineBox = $('#lbMine');
+    if (mineBox) {
+      const day = (game.mode === 'daily' && game.date) ? game.date : todayStr();
+      const myCs = yourScoreFor(day);
+      if (myCs && entries.length) {
+        const rank = entries.filter((e) => e.cs < myCs).length + 1;
+        mineBox.textContent = 'Your time ' + fmtTime(myCs * 10) + ' — #' + rank
+          + ' of ' + entries.length;
+        mineBox.hidden = false;
+      } else {
+        mineBox.hidden = true;
+      }
+    }
     $('#lbStatus').textContent = note || '';
+  }
+
+  /** The best time for `day` known on this device: submitted first, else local. */
+  function yourScoreFor(day) {
+    const submitted = store.get('submitted.' + day);
+    if (typeof submitted === 'number' && submitted > 0) return submitted;
+    const name = store.get('name', '');
+    if (!name) return null;
+    const hit = localScores(day).find((e) => e.name === name);
+    return hit ? hit.cs : null;
   }
 
   async function refreshLB() {
@@ -803,10 +852,42 @@
       renderLB(entries, 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today');
       $('#submitBox').hidden = true;
       setSubmitStatus(rank > 0 ? 'You are #' + rank + ' for ' + game.date + '. 🎉' : 'Time recorded. 🎉');
+      updateWinStats();
     } catch (err) {
       setSubmitStatus('Could not reach the global leaderboard — your time is saved on this device.');
       renderLB(localScores(game.date), 'Offline: showing scores saved on this device.');
       $('#submitBtn').disabled = false;
+    }
+  }
+
+  /** After a daily solve: how the time compares with everyone else's. */
+  async function updateWinStats() {
+    const box = $('#winStats');
+    if (!box) return;
+    try {
+      if (game.mode !== 'daily' || !game.isToday || !lb.enabled) {
+        box.hidden = true;
+        return;
+      }
+      const cs = Math.max(1, Math.round(game.elapsed / 10));
+      const entries = await lb.list(game.date);
+      const myName = store.get('name', '');
+      const submitted = !!store.get('submitted.' + game.date);
+      const others = entries.filter((e) =>
+        !(submitted && myName && e.name === myName));
+      if (!others.length) {
+        box.textContent = "First time on today's board — you set the bar!";
+        box.hidden = false;
+        return;
+      }
+      const beaten = others.filter((e) => e.cs > cs).length;
+      const ahead = others.filter((e) => e.cs < cs).length;
+      const pct = Math.round((beaten / others.length) * 100);
+      box.textContent = 'Faster than ' + pct + '% of players · global rank #'
+        + (ahead + 1) + ' of ' + (others.length + 1) + ' today';
+      box.hidden = false;
+    } catch (e) {
+      box.hidden = true;
     }
   }
 
@@ -908,9 +989,15 @@
         + ' #' + (idx + 1);
       $('#dateLabel').title = 'Practice puzzle ' + (idx + 1) + ' of '
         + practicePuzzles(puzzle.n).length;
+      document.title = 'One Up — Practice ' + puzzle.n + '×' + puzzle.n
+        + ' #' + (idx + 1);
     } else {
-      $('#dateLabel').textContent = game.date;
-      $('#dateLabel').title = 'Click to go to today';
+      const no = dailyNo(game.date);
+      $('#dateLabel').innerHTML = '<b class="pno">#' + no + '</b> · '
+        + prettyDate(game.date);
+      $('#dateLabel').title = 'Daily puzzle #' + no
+        + ' — click to go to today';
+      document.title = 'One Up #' + no + ' — ' + prettyDate(game.date);
     }
     $('#sizeLabel').textContent = puzzle.n + '×' + puzzle.n;
     $('#restartBtn').hidden = game.mode === 'daily';   // today's puzzle: one go
@@ -951,6 +1038,7 @@
           $('#submitBox').hidden = true;
           setSubmitStatus('Your time is on the leaderboard.');
         }
+        updateWinStats();
       }
     }
     if (game.mode === 'daily' && !game.isToday) {
@@ -1027,7 +1115,7 @@
     let go = 'Play';
     let badge = '';
     if (puzzle) {
-      sub = puzzle.n + '×' + puzzle.n + ' · '
+      sub = '#' + dailyNo(t) + ' · ' + puzzle.n + '×' + puzzle.n + ' · '
         + clueWord((puzzle.g || []).length) + ' · ' + prettyDate(t);
     }
     if (saved && saved.solved) {
@@ -1039,6 +1127,8 @@
       go = 'Continue';
     }
     $('#menuDailyBadge').textContent = badge;
+    const noEl = $('#menuDailyNo');
+    if (noEl) noEl.textContent = puzzle ? ' #' + dailyNo(t) : '';
     $('#menuDailySub').textContent = sub || prettyDate(t);
     $('#menuDailyGo').textContent = go;
     renderPractice();
@@ -1218,8 +1308,7 @@
         if (e.key === 'Enter') { e.preventDefault(); if (sel === '#nameInput') submitScore(); else el.blur(); }
       });
     });
-    const repoLink = $('#repoLink');
-    if (repoLink) repoLink.href = CFG.repo || 'https://github.com/dimkadimon/OneUp';
+    // no link to the code repository: the site stands on its own
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && game.running && !game.solved && !game.paused) setPaused(true);

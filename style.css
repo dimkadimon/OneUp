@@ -70,6 +70,7 @@ button.brand:hover:not(:disabled) { background: var(--accent-soft); border-color
 .calendar { display: flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; }
 .datebox { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
 #dateLabel { cursor: pointer; }
+.pno { color: var(--accent); }
 .datebox #dateLabel {
   font-weight: 700; font-size: 14px; white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -530,4 +531,22 @@ footer a:hover { text-decoration: underline; }
   .prow { padding: 7px 9px; gap: 9px; }
   .pname { font-size: 13px; }
   .sizepill { padding: 5px 12px; font-size: 12.5px; }
+}
+
+/* after a daily solve: percentile + rank */
+.winstats {
+  margin: -6px 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent2);
+}
+
+/* leaderboard: your own line under the top 10 */
+.lbmine {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line, #d8e0ec);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
 }
