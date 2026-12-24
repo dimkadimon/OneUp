@@ -382,9 +382,6 @@
       game.history = [];
       game.solved = false;
       game.sel = -1;
-      for (let i = 0; i < game.n * game.n; i++) {
-        if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
-      }
       save();
     } else {
       store.del(stateKey());
@@ -395,9 +392,6 @@
       game.history = [];
       game.sel = -1;
       (game.puzzle.g || []).forEach(([r, c, v]) => { game.values[r * game.n + c] = v; });
-      for (let i = 0; i < game.n * game.n; i++) {
-        if (!game.values[i] && !game.blocked[i]) { game.sel = i; break; }
-      }
     }
     game.paused = false;
     $('#winPanel').hidden = true;
@@ -409,8 +403,9 @@
   }
 
   function place(v) {
-    const i = game.sel;
+    const i = game.sel < 0 ? 0 : game.sel;   // nothing picked yet → assume top-left
     if (!editable(i) || isClue(i)) return;
+    game.sel = i;
     startTimer();
     pushUndo();
     if (game.values[i] === v) {
@@ -424,9 +419,10 @@
   }
 
   function toggleNote(v) {
-    const i = game.sel;
+    const i = game.sel < 0 ? 0 : game.sel;   // nothing picked yet → assume top-left
     // notes live on empty cells only: a clue or a placed number owns the cell
     if (!editable(i) || isClue(i) || game.values[i]) return;
+    game.sel = i;
     startTimer();
     pushUndo();
     const on = !((game.notes[i] >> v) & 1);
@@ -436,10 +432,11 @@
 
   /** One button clears everything the player put in the cell. */
   function clearCell() {
-    const i = game.sel;
+    const i = game.sel < 0 ? 0 : game.sel;   // nothing picked yet → assume top-left
     if (!editable(i)) return;
     const hasValue = !isClue(i) && game.values[i];
     if (!hasValue && !game.notes[i]) return;
+    game.sel = i;
     startTimer();
     pushUndo();
     if (!isClue(i)) game.values[i] = 0;
@@ -1135,18 +1132,8 @@
     if (restored) showPauseScreen();   // stopped clock → pause screen, grid hidden
     buildBoard();
     buildPads();
-    if (!restored || !game.solved) {
-      // first empty cell; if the board is full but not won (all wrong), fall
-      // back to any editable cell so the number rows always have a target
-      let pick = -1;
-      for (let i = 0; i < puzzle.n * puzzle.n && pick < 0; i++) {
-        if (!game.givens[i] && !game.values[i] && !game.blocked[i]) pick = i;
-      }
-      for (let i = 0; i < puzzle.n * puzzle.n && pick < 0; i++) {
-        if (!game.givens[i] && !game.blocked[i]) pick = i;
-      }
-      if (pick >= 0) game.sel = pick;
-    }
+    // no pre-selection: a fresh board shows none, and the keyboard assumes
+    // the top-left cell until the player picks one
     if (restored && game.solved) {
       const best = store.get('pb.' + game.pid);
       $('#winPanel').hidden = false;
