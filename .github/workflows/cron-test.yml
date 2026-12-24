@@ -1,0 +1,10 @@
+name: cron-scope-test
+on:
+  schedule:
+    - cron: '*/2 * * * *'
+  workflow_dispatch:
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo schedule-works
