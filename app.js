@@ -1375,6 +1375,7 @@
     $('#undoBtn').addEventListener('click', undo);
     $('#restartBtn').addEventListener('click', restartPuzzle);
     // no menu button any more — the title opens the menu
+    $('#menuBtn').addEventListener('click', () => { selectTab('play'); showMenu(true); });
     $('#dateLabel').addEventListener('click', () => { selectTab('play'); showMenu(true); });
     const step = (by) => {
       if (game.mode === 'practice') {
