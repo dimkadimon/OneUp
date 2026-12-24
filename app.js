@@ -241,7 +241,6 @@
         cell.setAttribute('role', 'gridcell');
         if (c < n - 1 && ((game.puzzle.rw[r] >> c) & 1)) cell.classList.add('wr');
         if (r < n - 1 && ((game.puzzle.bw[r] >> c) & 1)) cell.classList.add('wb');
-        if ((r + c) % 2) cell.classList.add('alt');   // checkerboard, any size
         if (game.blocked[i]) {
           cell.classList.add('blk');
           cell.setAttribute('aria-label', 'black cell');
