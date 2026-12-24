@@ -757,14 +757,19 @@
       async read(day) {
         const raw = await inBatches(Array.from({ length: SHARDS }, (_, k) => k), 3,
           (k) => kv.readShard(day, k));
-        if (raw.every((x) => x === null)) throw new Error('kv unavailable');
+        // A shard we could not read fails the read — never treat it as empty,
+        // or writing this view back would erase whatever the shard really holds.
+        if (raw.some((x) => x === null)) throw new Error('kv unavailable');
         let entries = [];
         for (const s of raw) if (s) entries = entries.concat(kv.parse(s));
         return entries;
       },
       async write(day, entries) {
         const packed = kv.pack(entries);
-        const current = await Promise.all(packed.map((_, k) => kv.readShard(day, k).then((v) => v || '')));
+        const current = await Promise.all(packed.map((_, k) => kv.readShard(day, k).then((v) => {
+          if (v === null) throw new Error('kv read failed during write');
+          return v || '';
+        })));
         await Promise.all(packed.map((value, k) => {
           if (value === current[k]) return null;
           return retry(async () => {
@@ -793,7 +798,9 @@
         return (days[day] || []).filter((e) => e && e.name && e.cs > 0);
       },
       async write(day, entries) {
-        const days = await rest.readObject().catch(() => ({}));
+        // A failed read aborts the write — writing over an unseen document
+        // would wipe every other day it holds.
+        const days = await rest.readObject();
         days[day] = entries;
         const keys = Object.keys(days).sort();
         while (keys.length > KEEP_DAYS) delete days[keys.shift()];
@@ -815,6 +822,7 @@
 
     return {
       enabled,
+      merge,
       async list(day) {
         if (!enabled) throw new Error('disabled');
         const results = await Promise.all(providers.map((p) => p.read(day).catch(() => null)));
@@ -825,14 +833,34 @@
       },
       async submit(day, name, cs) {
         if (!enabled) throw new Error('disabled');
+        const fresh = { cs, name };
+        // Read first: a store we cannot read is never written, so a failed
+        // read can't turn this submit into a single-entry overwrite of
+        // everyone else's times.
         const reads = await Promise.all(providers.map((p) => p.read(day).catch(() => null)));
-        let all = [{ cs, name }];
-        for (const r of reads) if (r) all = all.concat(r);
-        const merged = merge(all);
-        const ok = await Promise.all(providers.map((p) =>
-          p.write(day, merged).then(() => true).catch(() => false)));
+        if (reads.every((r) => r === null)) throw new Error('leaderboard unreadable');
+        let union = [fresh];
+        for (const r of reads) if (r) union = union.concat(r);
+        const base = merge(union);
+        const ok = await Promise.all(providers.map(async (p, i) => {
+          if (!reads[i]) return false;               // fail closed — skip stores we could not read
+          let want = base;
+          try {
+            for (let attempt = 0; attempt < 3; attempt++) {
+              await p.write(day, want);
+              const check = await p.read(day).catch(() => null);
+              if (!check) return true;               // written; cannot verify
+              const have = new Set(check.map((e) => e.name));
+              if (want.every((e) => have.has(e.name))) return true;
+              want = merge(want.concat(check));      // a concurrent submit landed — fold it back
+            }
+            return true;                             // best effort under heavy contention
+          } catch (e) {
+            return false;
+          }
+        }));
         if (!ok.some(Boolean)) throw new Error('no store accepted the score');
-        return merged;
+        return base;
       }
     };
   })();
@@ -907,9 +935,29 @@
       return;
     }
     try {
-      const entries = await lb.list(day);
+      const remote = await lb.list(day);
+      const local = localScores(day);
+      // A past submit can be lost if a concurrent one clobbers the store.
+      // This device's copy stands for its own times: push back anything the
+      // stores have lost, so a name reappears on its owner's next visit.
+      const missing = local.filter((e) => e && e.cs > 0 &&
+        !remote.some((r) => r.name === e.name)).slice(0, 5);
+      const pushed = [];
+      for (const e of missing) {
+        try { pushed.push(...await lb.submit(day, e.name, e.cs)); } catch (err) { /* stays local */ }
+      }
+      const entries = lb.merge(remote.concat(local));
+      if (!store.get('submitted.' + day)) {
+        const mine = entries.find((e) => e.name === store.get('name', ''));
+        if (mine && remote.concat(pushed).some((e) => e.name === mine.name)) {
+          store.set('submitted.' + day, mine.cs);
+        }
+      }
+      const kept = entries.filter((e) => !remote.some((r) => r.name === e.name) &&
+        !pushed.some((p) => p.name === e.name));
       renderLB(entries, entries.length
         ? 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today'
+          + (kept.length ? ' · ' + kept.length + ' on this device only' : '')
         : 'Global leaderboard is empty today.');
     } catch (err) {
       renderLB(localScores(day), 'Global leaderboard unreachable — showing scores saved on this device.');
