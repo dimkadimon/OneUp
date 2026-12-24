@@ -1387,11 +1387,8 @@
     $('#clearBtn').addEventListener('click', () => { clearCell(); });
     $('#undoBtn').addEventListener('click', undo);
     $('#restartBtn').addEventListener('click', restartPuzzle);
-    $('#dateLabel').addEventListener('click', () => {
-      if (game.mode === 'daily' && game.date !== todayStr()) {
-        startDay(todayStr()).catch(() => {});
-      }
-    });
+    // no menu button any more — the title opens the menu
+    $('#dateLabel').addEventListener('click', () => { selectTab('play'); showMenu(true); });
     const step = (by) => {
       if (game.mode === 'practice') {
         const id = nextPracticeId(by);
@@ -1454,7 +1451,6 @@
     });
 
     // --- main menu
-    $('#menuBtn').addEventListener('click', () => { selectTab('play'); showMenu(true); });
     $('#menuDaily').addEventListener('click', playDaily);
     $('#menuBack').addEventListener('click', () => showMenu(false));
     $('#lbBack').addEventListener('click', () => selectTab('play'));
