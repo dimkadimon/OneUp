@@ -1446,7 +1446,6 @@
     // --- main menu
     $('#menuDaily').addEventListener('click', playDaily);
     $('#menuBack').addEventListener('click', () => showMenu(false));
-    $('#aboutBack').addEventListener('click', () => selectTab('play'));
     $('#nextBtn').addEventListener('click', () => {
       const id = nextPracticeId(1);
       if (id) playPractice(id);
