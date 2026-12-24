@@ -176,11 +176,19 @@
   }
 
   function nextPracticeId(step) {
+    const sizes = (practice.data && practice.data.sizes) || [];
     const list = practicePuzzles(game.n);
-    if (list.length < 2) return null;
+    if (!list.length) return null;
     const k = practiceIndex(game.pid);
     if (k < 0) return list[0].id;
-    return list[(k + step + list.length) % list.length].id;
+    const j = k + step;
+    if (j >= 0 && j < list.length) return list[j].id;
+    // stepped off this size: continue in the neighbouring size
+    const si = sizes.findIndex((s) => s.n === game.n);
+    if (si < 0 || !sizes.length) return null;
+    const ns = sizes[(si + (step > 0 ? 1 : -1) + sizes.length) % sizes.length];
+    if (!ns || !ns.puzzles || !ns.puzzles.length) return null;
+    return step > 0 ? ns.puzzles[0].id : ns.puzzles[ns.puzzles.length - 1].id;
   }
 
   /* ------------------------------------------------------------------- game */
@@ -554,6 +562,16 @@
 
   function togglePause() { setPaused(!game.paused); }
 
+  /** A puzzle whose clock has stopped comes back on the pause screen:
+      the message shows and the grid is hidden until ▶ is pressed. */
+  function showPauseScreen() {
+    if (game.paused || game.solved || !(game.elapsed > 0) || !game.geo) return;
+    game.paused = true;
+    $('#pauseOverlay').hidden = false;
+    $('#board').classList.add('hidden-grid');
+    $('#pauseIcon').textContent = '▶';
+  }
+
   /* -------------------------------------------------------------------- win */
   function win() {
     stopTimer();
@@ -566,7 +584,7 @@
     panel.hidden = false;
     $('#winTime').textContent = fmtTime(game.elapsed);
     $('#nextBtn').hidden = game.mode !== 'practice';
-    if (game.mode === 'daily') updateWinStats();
+    updateWinStats();   // hides the box unless it is today's daily win
     if (game.mode === 'practice') {
       const prev = bestFor(game.pid);
       const best = prev === null ? game.elapsed : Math.min(prev, game.elapsed);
@@ -944,8 +962,7 @@
       const others = entries.filter((e) =>
         !(submitted && myName && e.name === myName));
       if (!others.length) {
-        box.textContent = "First time on today's board — you set the bar!";
-        box.hidden = false;
+        box.hidden = true;          // nobody to compare against yet
         return;
       }
       const beaten = others.filter((e) => e.cs > cs).length;
@@ -981,10 +998,8 @@
 
   function setDayNav() {
     if (game.mode === 'practice') {
-      const list = practicePuzzles(game.n);
-      const k = practiceIndex(game.pid);
-      $('#prevDay').disabled = k <= 0;
-      $('#nextDay').disabled = k >= list.length - 1;
+      $('#prevDay').disabled = false;   // ends step into the neighbouring size
+      $('#nextDay').disabled = false;
       $('#todayBtn').hidden = true;
       return;
     }
@@ -1070,7 +1085,7 @@
     $('#board').classList.remove('hidden-grid');
 
     const restored = restore();
-    // a restored puzzle comes back paused — the clock restarts with the next move
+    if (restored) showPauseScreen();   // stopped clock → pause screen, grid hidden
     buildBoard();
     buildPads();
     if (!restored || !game.solved) {
@@ -1123,11 +1138,15 @@
       $('#menuView').hidden = false;
       $('#game').hidden = true;
       $('#notice').hidden = true;
+      $('#prevDay').hidden = true;
+      $('#nextDay').hidden = true;
       renderMenu();
     } else {
       $('#menuView').hidden = true;
       $('#game').hidden = false;
-      if (!game.paused && !game.solved && game.elapsed > 0) startTimer();
+      $('#prevDay').hidden = false;
+      $('#nextDay').hidden = false;
+      showPauseScreen();
       sizeBoard();
       render();
     }
