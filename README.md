@@ -187,8 +187,8 @@ Independent verifiers re-solve every shipped puzzle from scratch: exactly one
 solution, reachable by pure singles, the number *N* always used, every clue
 doing work, no diagonal wall staircase of four or more, no pocket of the board
 walled off. **1096 dailies** ship (2026-12-22 → 2029-12-21) plus the
-24-puzzle practice pool; the calendar, the generator and the checks live
-outside this repository, and each day's puzzle is released on its own.
+24-puzzle practice pool; the calendar and every daily puzzle ship in this
+repository, while the generator and the checks live outside it.
 
 ## Files
 
@@ -200,7 +200,7 @@ app.js                     game shell: board, two number rows, timer, pause,
 engine.js                  pure rules: segments, conflicts, win detection
 config.js                  leaderboard configuration
 puzzles/manifest.json      the calendar: start date, size cycle, month list
-puzzles/YYYY-MM.json       the daily puzzles released so far
+puzzles/YYYY-MM.json       that month's dailies — all 1096 ship here
 puzzles/practice.json      the 24-puzzle practice pool
 practice_overview.html     one page with all 24 practice grids (menu: All grids)
 ```
