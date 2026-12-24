@@ -872,7 +872,12 @@
     store.set('local.' + day, list.slice(0, 40));
   }
 
+  // last entries shown, so a name change can re-render the same list
+  // (the old lb-cache read was a key nothing ever wrote → always empty)
+  let lbEntries = [];
+
   function renderLB(entries, note) {
+    lbEntries = entries;
     const list = $('#lbList');
     list.innerHTML = '';
     const mine = store.get('name', '');
@@ -1462,7 +1467,7 @@
           store.set('name', n);
           $('#nameInput').value = n;
           $('#nameInput2').value = n;
-          renderLB(store.get('lb-cache.' + game.date, []) || [], $('#lbStatus').textContent);
+          renderLB(lbEntries, $('#lbStatus').textContent);
         }
       });
       el.addEventListener('keydown', (e) => {
