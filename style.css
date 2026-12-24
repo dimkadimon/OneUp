@@ -67,7 +67,16 @@ button.brand:hover:not(:disabled) { background: var(--accent-soft); border-color
 }
 .brandtext { font-size: 17px; letter-spacing: .1px; }
 
-.calendar { display: flex; align-items: center; gap: 3px; min-width: 0; overflow: hidden; }
+/* day arrows sit dead-centre in the bar so they never crowd the menu button */
+.calendar {
+  display: flex; align-items: center; gap: 3px;
+  position: absolute; left: 50%; transform: translateX(-50%);
+}
+/* Today rides just right of the arrows without nudging them off-centre */
+#todayBtn {
+  position: absolute; left: calc(100% + 6px); top: 50%;
+  transform: translateY(-50%);
+}
 .datebox { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
 #dateLabel { cursor: pointer; }
 .pno { color: var(--accent); }
