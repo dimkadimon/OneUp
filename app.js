@@ -117,6 +117,15 @@
   const dailyNo = (dateStr) => (data.manifest
     ? dayNumber(dateStr) - dayNumber(data.manifest.start) + 1 : null);
 
+  /** Grid size for a daily date, from the manifest cycle (0 when unknown). */
+  function sizeFor(day) {
+    const man = data.manifest;
+    if (!man || !man.cycle || !man.cycle.length) return 0;
+    const i = dayNumber(day) - dayNumber(man.start);
+    if (i < 0 || i >= (man.days || Infinity)) return 0;
+    return man.cycle[i % man.cycle.length];
+  }
+
   async function loadManifest() {
     const r = await fetch('puzzles/manifest.json', { cache: 'no-store' });
     if (!r.ok) throw new Error('manifest ' + r.status);
@@ -695,6 +704,19 @@
       return Array.from(best.values()).sort((a, b) => a.cs - b.cs).slice(0, MAXDAY);
     }
 
+    // per-size fastest records: keep the better time from either bag
+    function mergeFast(a, b) {
+      const out = {};
+      for (const src of [a, b]) {
+        for (const k of Object.keys(src || {})) {
+          const v = src[k];
+          if (!v || !(v[0] > 0)) continue;
+          if (!out[k] || v[0] < out[k][0]) out[k] = v;
+        }
+      }
+      return out;
+    }
+
     async function retry(fn, tries) {
       let err;
       for (let i = 0; i < (tries || 3); i++) {
@@ -875,13 +897,15 @@
         if (!ok.some(Boolean)) throw new Error('no store accepted the score');
         return base;
       },
-      // Cumulative 1st/2nd/3rd finishes, recorded from the first day this
-      // code runs (podStart).  Days that have ended are absorbed into the
-      // tally exactly once and marked via podThrough; today's live top
-      // three ride along for display and are absorbed once the day ends.
-      async podium(today, liveHint) {
+      // Cumulative 1st/2nd/3rd finishes and the fastest time per grid size,
+      // recorded from the first day this code runs (podStart).  Ended days
+      // are absorbed into the tally exactly once (podThrough); the fastest
+      // fold is a min over every day the store still holds, so it is
+      // idempotent and needs no marker.  The caller's just-merged entries
+      // for hintDay are folded in too, so a new record lands immediately.
+      async podium(today, hintDay, hintEntries) {
         if (!enabled || !REST_ID) throw new Error('no podium store');
-        let data = await rest.readData();   // unreadable → caller hides the box
+        let data = await rest.readData();   // unreadable → caller falls back
         let changed = false;
         if (!data.podStart) { data.podStart = today; changed = true; }  // recording starts today
         const start = data.podStart;
@@ -903,30 +927,49 @@
           through = d;
           changed = true;
         }
+        const fast = data.fast || {};
+        const fold = (day, entries) => {
+          const n = sizeFor(day);
+          if (!n) return;
+          for (const e of entries || []) {
+            if (!e || !e.name || !(e.cs > 0)) continue;
+            const cur = fast[String(n)];
+            if (!cur || e.cs < cur[0]) { fast[String(n)] = [e.cs, e.name, day]; changed = true; }
+          }
+        };
+        for (const d of Object.keys(days)) fold(d, days[d]);
+        if (hintDay && hintEntries) fold(hintDay, hintEntries);
         if (changed) {
           data.podium = tally;
           data.podThrough = through;
           data.podStart = start;
+          data.fast = fast;
           await rest.writeData(data);
           // A concurrent submit may have PUT an older bag over ours — re-read
-          // and put the tally back if the marker vanished (counts re-add only
-          // when genuinely lost, so no double counting).
+          // and put the missing pieces back (counts re-add only when
+          // genuinely lost, so no double counting).
           const back = await rest.readData().catch(() => null);
-          const lost = back && (back.podStart !== start ||
-            (through && (!back.podThrough || back.podThrough < through)));
-          if (lost) {
-            back.podium = tally;
-            back.podThrough = through;
-            back.podStart = start;
-            await rest.writeData(back).catch(() => {});
+          if (back) {
+            const lostTally = back.podStart !== start ||
+              (through && (!back.podThrough || back.podThrough < through));
+            const lostFast = JSON.stringify(back.fast || {}) !== JSON.stringify(fast);
+            if (lostTally || lostFast) {
+              if (lostTally) {
+                back.podium = tally;
+                back.podThrough = through;
+                back.podStart = start;
+              }
+              if (lostFast) back.fast = mergeFast(back.fast, fast);
+              await rest.writeData(back).catch(() => {});
+            }
           }
         }
         let live = [];
-        if (liveHint) live = liveHint.slice(0, 3);
+        if (hintDay === today && hintEntries) live = hintEntries.slice(0, 3);
         else if (today >= start) {
-          try { live = (await this.list(today)).slice(0, 3); } catch (e) { /* tally still shows */ }
+          try { live = (await this.list(today)).slice(0, 3); } catch (e) { /* still shows */ }
         }
-        return { start, tally, live };
+        return { start, tally, live, fast };
       }
     };
   })();
@@ -998,13 +1041,19 @@
     return hit ? hit.cs : null;
   }
 
-  /** Cumulative 1st/2nd/3rd finishes — shown under the daily leaderboard. */
+  /** Cumulative 1st/2nd/3rd finishes and fastest times — under the board. */
   function renderPodium(pod) {
     const box = $('#podiumBox');
     const list = $('#podiumList');
     const status = $('#podiumStatus');
     if (!box || !list || !status) return;
-    if (!pod) { box.hidden = true; return; }
+    if (!pod) {
+      box.hidden = true;
+      const fb0 = $('#fastBox');
+      if (fb0) fb0.hidden = true;
+      return;
+    }
+    store.set('pod-cache', pod);   // last good render — read failures reuse it
     const counts = new Map();
     for (const name of Object.keys(pod.tally || {})) {
       const t = pod.tally[name];
@@ -1045,6 +1094,43 @@
       list.appendChild(li);
     });
     box.hidden = false;
+
+    // fastest known time per grid size: size · who · time · when
+    const fastBox = $('#fastBox');
+    const fastList = $('#fastList');
+    const fastStatus = $('#fastStatus');
+    if (fastBox && fastList && fastStatus) {
+      const rows = Object.keys(pod.fast || {})
+        .map((k) => ({ n: parseInt(k, 10), v: pod.fast[k] }))
+        .filter((r) => r.n > 0 && r.v && r.v[0] > 0 && r.v[1])
+        .sort((a, b) => a.n - b.n);
+      fastList.innerHTML = '';
+      fastStatus.textContent = 'Fastest time per grid size';
+      if (!rows.length) {
+        fastBox.hidden = true;
+      } else {
+        rows.forEach((r) => {
+          const li = document.createElement('li');
+          const sz = document.createElement('span');
+          sz.className = 'rank';
+          sz.textContent = r.n + '×' + r.n;
+          const nm = document.createElement('span');
+          nm.className = 'nm';
+          nm.textContent = r.v[1];
+          const tm = document.createElement('span');
+          tm.className = 'tm';
+          tm.textContent = fmtTime(r.v[0] * 10) + ' · ' + prettyDate(r.v[2]);
+          li.append(sz, nm, tm);
+          fastList.appendChild(li);
+        });
+        fastBox.hidden = false;
+      }
+    }
+  }
+
+  /** On a store read failure, show the last render instead of blanking. */
+  function renderPodiumCached() {
+    renderPodium(store.get('pod-cache', null));
   }
 
   async function refreshLB() {
@@ -1081,11 +1167,11 @@
           + (kept.length ? ' · ' + kept.length + ' on this device only' : '')
         : 'Global leaderboard is empty today.');
       try {
-        renderPodium(await lb.podium(todayStr(), day === todayStr() ? entries : null));
-      } catch (err) { renderPodium(null); }   // no tally — the scores above still show
+        renderPodium(await lb.podium(todayStr(), day, entries));
+      } catch (err) { renderPodiumCached(); }   // read failed — keep the last tally
     } catch (err) {
       renderLB(localScores(day), 'Global leaderboard unreachable — showing scores saved on this device.');
-      renderPodium(null);
+      renderPodiumCached();
     }
   }
 
@@ -1109,7 +1195,7 @@
       store.set('submitted.' + game.date, cs);
       const rank = entries.findIndex((e) => e.name === name) + 1;
       renderLB(entries, 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today');
-      try { renderPodium(await lb.podium(todayStr(), entries)); } catch (err) { /* keep last tally */ }
+      try { renderPodium(await lb.podium(todayStr(), game.date, entries)); } catch (err) { /* keep last tally */ }
       $('#submitBox').hidden = true;
       setSubmitStatus(rank > 0 ? 'You are #' + rank + ' for ' + game.date + '. 🎉' : 'Time recorded. 🎉');
       updateWinStats();

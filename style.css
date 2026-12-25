@@ -551,6 +551,15 @@ footer a:hover { text-decoration: underline; }
 .podiumbox .status { margin-bottom: 0; }
 .podiumbox .lb { margin-top: 6px; }
 
+/* fastest known time per grid size, under the tally */
+.fastbox {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, #d8e0ec);
+}
+.fastbox .status { margin-bottom: 0; }
+.fastbox .lb { margin-top: 6px; }
+
 .lbmine {
   margin: 10px 0 0;
   padding-top: 10px;
