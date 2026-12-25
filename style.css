@@ -542,6 +542,15 @@ footer a:hover { text-decoration: underline; }
 }
 
 /* leaderboard: your own line under the top 10 */
+/* cumulative 1st/2nd/3rd finishes, under the daily board */
+.podiumbox {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, #d8e0ec);
+}
+.podiumbox .status { margin-bottom: 0; }
+.podiumbox .lb { margin-top: 6px; }
+
 .lbmine {
   margin: 10px 0 0;
   padding-top: 10px;

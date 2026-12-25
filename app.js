@@ -789,34 +789,43 @@
     };
 
     const rest = {
-      async readObject() {
+      // The whole data bag — days plus the cumulative podium record.  Every
+      // write carries the bag back, so a score submit can't wipe the tally.
+      async readData() {
         return retry(async () => {
           const r = await fetch(REST_BASE + '/' + REST_ID, { cache: 'no-store' });
           if (!r.ok) throw new Error('rest read ' + r.status);
           const j = await r.json();
-          return (j && j.data && j.data.days) || {};
+          return (j && j.data) || {};
         }, 3);
       },
       async read(day) {
-        const days = await rest.readObject();
+        const data = await rest.readData();
+        const days = data.days || {};
         return (days[day] || []).filter((e) => e && e.name && e.cs > 0);
       },
-      async write(day, entries) {
-        // A failed read aborts the write — writing over an unseen document
-        // would wipe every other day it holds.
-        const days = await rest.readObject();
-        days[day] = entries;
+      async writeData(data) {
+        const days = data.days || {};
         const keys = Object.keys(days).sort();
         while (keys.length > KEEP_DAYS) delete days[keys.shift()];
+        data.days = days;
         await retry(async () => {
           const r = await fetch(REST_BASE + '/' + REST_ID, {
             method: 'PUT',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: 'oneup-leaderboard', data: { days: days } })
+            body: JSON.stringify({ name: 'oneup-leaderboard', data: data })
           });
           if (!r.ok) throw new Error('rest write ' + r.status);
         }, 3);
+      },
+      async write(day, entries) {
+        // A failed read aborts the write — writing over an unseen document
+        // would wipe every other day it holds.
+        const data = await rest.readData();
+        data.days = data.days || {};
+        data.days[day] = entries;
+        await rest.writeData(data);
       }
     };
 
@@ -865,6 +874,59 @@
         }));
         if (!ok.some(Boolean)) throw new Error('no store accepted the score');
         return base;
+      },
+      // Cumulative 1st/2nd/3rd finishes, recorded from the first day this
+      // code runs (podStart).  Days that have ended are absorbed into the
+      // tally exactly once and marked via podThrough; today's live top
+      // three ride along for display and are absorbed once the day ends.
+      async podium(today, liveHint) {
+        if (!enabled || !REST_ID) throw new Error('no podium store');
+        let data = await rest.readData();   // unreadable → caller hides the box
+        let changed = false;
+        if (!data.podStart) { data.podStart = today; changed = true; }  // recording starts today
+        const start = data.podStart;
+        const tally = data.podium || {};
+        let through = data.podThrough || null;
+        const days = data.days || {};
+        const due = Object.keys(days)
+          .filter((d) => d >= start && d < today && (!through || d > through))
+          .sort();
+        for (const d of due) {
+          let top;
+          // stop at the first unreadable day so podThrough stays contiguous
+          try { top = (await this.list(d)).slice(0, 3); } catch (e) { break; }
+          for (let i = 0; i < top.length; i++) {
+            const t = tally[top[i].name] || [0, 0, 0];
+            t[i] += 1;
+            tally[top[i].name] = t;
+          }
+          through = d;
+          changed = true;
+        }
+        if (changed) {
+          data.podium = tally;
+          data.podThrough = through;
+          data.podStart = start;
+          await rest.writeData(data);
+          // A concurrent submit may have PUT an older bag over ours — re-read
+          // and put the tally back if the marker vanished (counts re-add only
+          // when genuinely lost, so no double counting).
+          const back = await rest.readData().catch(() => null);
+          const lost = back && (back.podStart !== start ||
+            (through && (!back.podThrough || back.podThrough < through)));
+          if (lost) {
+            back.podium = tally;
+            back.podThrough = through;
+            back.podStart = start;
+            await rest.writeData(back).catch(() => {});
+          }
+        }
+        let live = [];
+        if (liveHint) live = liveHint.slice(0, 3);
+        else if (today >= start) {
+          try { live = (await this.list(today)).slice(0, 3); } catch (e) { /* tally still shows */ }
+        }
+        return { start, tally, live };
       }
     };
   })();
@@ -936,11 +998,61 @@
     return hit ? hit.cs : null;
   }
 
+  /** Cumulative 1st/2nd/3rd finishes — shown under the daily leaderboard. */
+  function renderPodium(pod) {
+    const box = $('#podiumBox');
+    const list = $('#podiumList');
+    const status = $('#podiumStatus');
+    if (!box || !list || !status) return;
+    if (!pod) { box.hidden = true; return; }
+    const counts = new Map();
+    for (const name of Object.keys(pod.tally || {})) {
+      const t = pod.tally[name];
+      if (t && t[0] + t[1] + t[2] > 0) counts.set(name, t.slice());
+    }
+    (pod.live || []).forEach((e, i) => {
+      const t = counts.get(e.name) || [0, 0, 0];
+      t[i] += 1;
+      counts.set(e.name, t);
+    });
+    const rows = Array.from(counts.entries())
+      .sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1]
+        || b[1][2] - a[1][2] || a[0].localeCompare(b[0]));
+    list.innerHTML = '';
+    status.textContent = 'Podium finishes since ' + prettyDate(pod.start);
+    if (!rows.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'No podium finishes yet — recording started ' + prettyDate(pod.start) + '.';
+      list.appendChild(li);
+    }
+    rows.forEach(([name, t], idx) => {
+      const li = document.createElement('li');
+      const rank = document.createElement('span');
+      rank.className = 'rank';
+      rank.textContent = (idx + 1) + '.';
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = name;
+      const tm = document.createElement('span');
+      tm.className = 'tm';
+      const parts = [];
+      if (t[0]) parts.push('🥇×' + t[0]);
+      if (t[1]) parts.push('🥈×' + t[1]);
+      if (t[2]) parts.push('🥉×' + t[2]);
+      tm.textContent = parts.join('   ');
+      li.append(rank, nm, tm);
+      list.appendChild(li);
+    });
+    box.hidden = false;
+  }
+
   async function refreshLB() {
     const day = (game.mode === 'daily' && game.date) ? game.date : todayStr();
     $('#lbDay').textContent = day === todayStr() ? '' : '(' + day + ')';
     if (!lb.enabled) {
       renderLB(localScores(day), 'Global leaderboard is switched off in config.js — showing scores from this device.');
+      renderPodium(null);
       return;
     }
     try {
@@ -968,8 +1080,12 @@
         ? 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today'
           + (kept.length ? ' · ' + kept.length + ' on this device only' : '')
         : 'Global leaderboard is empty today.');
+      try {
+        renderPodium(await lb.podium(todayStr(), day === todayStr() ? entries : null));
+      } catch (err) { renderPodium(null); }   // no tally — the scores above still show
     } catch (err) {
       renderLB(localScores(day), 'Global leaderboard unreachable — showing scores saved on this device.');
+      renderPodium(null);
     }
   }
 
@@ -993,6 +1109,7 @@
       store.set('submitted.' + game.date, cs);
       const rank = entries.findIndex((e) => e.name === name) + 1;
       renderLB(entries, 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today');
+      try { renderPodium(await lb.podium(todayStr(), entries)); } catch (err) { /* keep last tally */ }
       $('#submitBox').hidden = true;
       setSubmitStatus(rank > 0 ? 'You are #' + rank + ' for ' + game.date + '. 🎉' : 'Time recorded. 🎉');
       updateWinStats();
