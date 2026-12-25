@@ -117,6 +117,9 @@
   const dailyNo = (dateStr) => (data.manifest
     ? dayNumber(dateStr) - dayNumber(data.manifest.start) + 1 : null);
 
+  /** Fastest-per-size records only count entries from this date onwards. */
+  const FAST_SINCE = '2026-12-25';
+
   /** Grid size for a daily date, from the manifest cycle (0 when unknown). */
   function sizeFor(day) {
     const man = data.manifest;
@@ -717,6 +720,16 @@
       return out;
     }
 
+    // drop records set before the fastest-board start date (migration filter)
+    function keepFast(bag) {
+      const out = {};
+      for (const k of Object.keys(bag || {})) {
+        const v = bag[k];
+        if (v && v[0] > 0 && v[2] >= FAST_SINCE) out[k] = v;
+      }
+      return out;
+    }
+
     async function retry(fn, tries) {
       let err;
       for (let i = 0; i < (tries || 3); i++) {
@@ -897,12 +910,14 @@
         if (!ok.some(Boolean)) throw new Error('no store accepted the score');
         return base;
       },
-      // Cumulative 1st/2nd/3rd finishes and the fastest time per grid size,
-      // recorded from the first day this code runs (podStart).  Ended days
-      // are absorbed into the tally exactly once (podThrough); the fastest
-      // fold is a min over every day the store still holds, so it is
-      // idempotent and needs no marker.  The caller's just-merged entries
-      // for hintDay are folded in too, so a new record lands immediately.
+      // Cumulative 1st/2nd/3rd finishes and the fastest time per grid size.
+      // The tally runs from podStart as before; the fastest fold only counts
+      // entries dated FAST_SINCE (25 Dec 2026) or later — older stored
+      // records are dropped on the next write.  Ended days are absorbed into
+      // the tally exactly once (podThrough); the fastest fold is a min over
+      // every counted day the store still holds, so it is idempotent and
+      // needs no marker.  The caller's just-merged entries for hintDay are
+      // folded in too, so a new record lands immediately.
       async podium(today, hintDay, hintEntries) {
         if (!enabled || !REST_ID) throw new Error('no podium store');
         let data = await rest.readData();   // unreadable → caller falls back
@@ -927,7 +942,9 @@
           through = d;
           changed = true;
         }
-        const fast = data.fast || {};
+        const fast = keepFast(data.fast);
+        // pre-cutoff records in the store must be cleaned out
+        if (JSON.stringify(fast) !== JSON.stringify(data.fast || {})) changed = true;
         const fold = (day, entries) => {
           const n = sizeFor(day);
           if (!n) return;
@@ -937,8 +954,8 @@
             if (!cur || e.cs < cur[0]) { fast[String(n)] = [e.cs, e.name, day]; changed = true; }
           }
         };
-        for (const d of Object.keys(days)) fold(d, days[d]);
-        if (hintDay && hintEntries) fold(hintDay, hintEntries);
+        for (const d of Object.keys(days)) if (d >= FAST_SINCE) fold(d, days[d]);
+        if (hintDay && hintDay >= FAST_SINCE && hintEntries) fold(hintDay, hintEntries);
         if (changed) {
           data.podium = tally;
           data.podThrough = through;
@@ -959,7 +976,7 @@
                 back.podThrough = through;
                 back.podStart = start;
               }
-              if (lostFast) back.fast = mergeFast(back.fast, fast);
+              if (lostFast) back.fast = mergeFast(keepFast(back.fast), fast);
               await rest.writeData(back).catch(() => {});
             }
           }
@@ -1105,7 +1122,7 @@
         .filter((r) => r.n > 0 && r.v && r.v[0] > 0 && r.v[1])
         .sort((a, b) => a.n - b.n);
       fastList.innerHTML = '';
-      fastStatus.textContent = 'Fastest time per grid size';
+      fastStatus.textContent = 'Fastest time per grid size · since ' + prettyDate(FAST_SINCE);
       if (!rows.length) {
         fastBox.hidden = true;
       } else {
