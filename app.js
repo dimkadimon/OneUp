@@ -289,9 +289,15 @@
     });
   }
 
+  // Size against the RESTING viewport: on phones the browser bar collapses
+  // while scrolling, and the live visual height made the puzzle grow and
+  // shrink with every scroll.  Only re-baseline at the top of the page.
+  let restVh = 0;
   function viewportHeight() {
-    if (window.visualViewport && window.visualViewport.height) return window.visualViewport.height;
-    return window.innerHeight || 800;
+    const vh = (window.visualViewport && window.visualViewport.height)
+      || window.innerHeight || 800;
+    if (!window.scrollY) restVh = vh;
+    return restVh || vh;
   }
 
   /** Size the board so the grid and both number rows fit without scrolling. */
@@ -308,7 +314,9 @@
       if (el === wrap || el.hidden) continue;
       below += el.getBoundingClientRect().height + gap;
     }
-    const wrapTop = Math.max(0, wrap.getBoundingClientRect().top);
+    // document-absolute: the rect moves with page scroll, and a scroll
+    // dependent top made the board resize as you scrolled past it
+    const wrapTop = Math.max(0, wrap.getBoundingClientRect().top + (window.scrollY || 0));
     const available = viewportHeight() - wrapTop - below - 12;
     const width = wrap.clientWidth || wrap.getBoundingClientRect().width || 320;
     const size = Math.max(180, Math.floor(Math.min(width, available, 620)));
@@ -1481,8 +1489,8 @@
     window.addEventListener('resize', sizeBoard);
     window.addEventListener('orientationchange', () => setTimeout(sizeBoard, 150));
     if (window.visualViewport) {
+      // resize only — a plain scroll must never re-size the board
       window.visualViewport.addEventListener('resize', sizeBoard);
-      window.visualViewport.addEventListener('scroll', sizeBoard);
     }
     if (window.ResizeObserver) {
       new window.ResizeObserver(sizeBoard).observe($('#boardWrap'));
