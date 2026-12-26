@@ -73,7 +73,7 @@ and the keyboard does nothing on the board.
 The timer starts with your first move and stops when the grid is finished.
 Repeating a number inside a segment (or a value too big for its segment) is
 highlighted in red immediately, with a short buzz if sound is on. Clue numbers
-are shown in amber and cannot be changed. **Notes only go on empty cells** —
+are shown in blue and cannot be changed. **Notes only go on empty cells** —
 clue cells and cells that already hold a placed number take no notes, the hint
 row greys out while one of those is selected, and **placing a number takes the
 notes in that cell with it**. *Undo* walks back through every move, both placed

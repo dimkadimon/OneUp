@@ -29,9 +29,9 @@
 <line x1="76" y1="200" x2="138" y2="200" stroke="#24344d" stroke-width="4.5" stroke-linecap="square"/>
 <line x1="200" y1="200" x2="262" y2="200" stroke="#24344d" stroke-width="4.5" stroke-linecap="square"/>
 <rect x="14" y="14" width="248" height="248" fill="none" stroke="#24344d" stroke-width="4.5"/>
-<text x="45" y="46" text-anchor="middle" dominant-baseline="central" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="26" font-weight="800" fill="#b45309">1</text>
+<text x="45" y="46" text-anchor="middle" dominant-baseline="central" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="26" font-weight="800" fill="#1d4ed8">1</text>
 <text x="107" y="46" text-anchor="middle" dominant-baseline="central" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="26" font-weight="700" fill="#16233a">2</text>
-<text x="169" y="232" text-anchor="middle" dominant-baseline="central" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="26" font-weight="800" fill="#b45309">2</text>
+<text x="169" y="232" text-anchor="middle" dominant-baseline="central" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="26" font-weight="800" fill="#1d4ed8">2</text>
 <text x="210" y="211" text-anchor="middle" dominant-baseline="central" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="13" font-weight="600" fill="#5b7fa6">1</text>
 <text x="231" y="211" text-anchor="middle" dominant-baseline="central" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="13" font-weight="600" fill="#5b7fa6">2</text>
 </svg>

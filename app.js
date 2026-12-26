@@ -532,7 +532,7 @@
     });
     const hint = $('#padHint');
     if (hint && !hintTimer) {
-      const msg = (clue && !locked) ? 'Amber clue — fixed, it can\u2019t be changed.' : '';
+      const msg = (clue && !locked) ? 'Blue clue — fixed, it can\u2019t be changed.' : '';
       hint.textContent = msg;
       hint.hidden = !msg;
     }
