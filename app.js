@@ -1107,7 +1107,7 @@
             }
           }
         }
-        return { start, tally, live, fast, tallyIncludesLive: true };
+        return { start, tally, live, fast, liveDay: today, tallyIncludesLive: true };
       }
     };
   })();
@@ -1270,9 +1270,46 @@
     }
   }
 
-  /** On a store read failure, show the last render instead of blanking. */
-  function renderPodiumCached() {
-    renderPodium(store.get('pod-cache', null));
+  /** On a store read failure, show the last render instead of blanking.
+      If this device has the latest daily entries, replace the cached live
+      podium with them so an old initial ranking cannot survive a refresh. */
+  function renderPodiumCached(entries, day) {
+    const cached = store.get('pod-cache', null);
+    if (!cached) { renderPodium(null); return; }
+    if (!Array.isArray(entries) || !entries.length || day !== todayStr() ||
+        (cached.liveDay && cached.liveDay !== day)) {
+      renderPodium(cached);
+      return;
+    }
+    const current = lb.merge(entries).slice(0, 3);
+    const pod = Object.assign({}, cached);
+    if (pod.tallyIncludesLive) {
+      // This cache already contains its old live result in tally.  Remove
+      // that contribution before adding the latest current-day result.
+      const tally = {};
+      for (const name of Object.keys(pod.tally || {})) {
+        const t = pod.tally[name];
+        if (t && t.length >= 3) tally[name] = [t[0] || 0, t[1] || 0, t[2] || 0];
+      }
+      (pod.live || []).forEach((e, i) => {
+        if (!e || !e.name || i > 2 || !tally[e.name]) return;
+        tally[e.name][i] = Math.max(0, tally[e.name][i] - 1);
+      });
+      current.forEach((e, i) => {
+        const t = tally[e.name] || [0, 0, 0];
+        t[i] += 1;
+        tally[e.name] = t;
+      });
+      pod.tally = tally;
+      pod.tallyIncludesLive = true;
+    } else {
+      // Legacy caches kept today's result only in live, not in tally.  The
+      // old live array is therefore discarded, not counted a second time.
+      pod.tallyIncludesLive = false;
+    }
+    pod.live = current;
+    pod.liveDay = day;
+    renderPodium(pod);
   }
 
   async function refreshLB() {
@@ -1310,7 +1347,7 @@
         : 'Global leaderboard is empty today.');
       try {
         renderPodium(await lb.podium(todayStr(), day, entries));
-      } catch (err) { renderPodiumCached(); }   // read failed — keep the last tally
+      } catch (err) { renderPodiumCached(entries, day); }   // read failed — reconcile the cached live result
     } catch (err) {
       renderLB(localScores(day), 'Global leaderboard unreachable — showing scores saved on this device.');
       renderPodiumCached();
@@ -1337,7 +1374,8 @@
       store.set('submitted.' + game.date, cs);
       const rank = entries.findIndex((e) => e.name === name) + 1;
       renderLB(entries, 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today');
-      try { renderPodium(await lb.podium(todayStr(), game.date, entries)); } catch (err) { /* keep last tally */ }
+      try { renderPodium(await lb.podium(todayStr(), game.date, entries)); }
+      catch (err) { renderPodiumCached(entries, game.date); }
       $('#submitBox').hidden = true;
       setSubmitStatus(rank > 0 ? 'You are #' + rank + ' for ' + game.date + '. 🎉' : 'Time recorded. 🎉');
       updateWinStats();
