@@ -911,37 +911,134 @@
         return base;
       },
       // Cumulative 1st/2nd/3rd finishes and the fastest time per grid size.
-      // The tally runs from podStart as before; the fastest fold only counts
-      // entries dated FAST_SINCE (25 Dec 2026) or later — older stored
-      // records are dropped on the next write.  Ended days are absorbed into
-      // the tally exactly once (podThrough); the fastest fold is a min over
-      // every counted day the store still holds, so it is idempotent and
-      // needs no marker.  The caller's just-merged entries for hintDay are
-      // folded in too, so a new record lands immediately.
+      // Each absorbed day's top three is kept in podiumDays.  Rebuilding the
+      // tally from those snapshots lets a later score replace that day's
+      // medals instead of leaving the original positions behind.  Today's
+      // live top three remains separate, so it is never counted twice.
       async podium(today, hintDay, hintEntries) {
         if (!enabled || !REST_ID) throw new Error('no podium store');
         let data = await rest.readData();   // unreadable → caller falls back
         let changed = false;
         if (!data.podStart) { data.podStart = today; changed = true; }  // recording starts today
         const start = data.podStart;
-        const tally = data.podium || {};
-        let through = data.podThrough || null;
+        const oldTally = data.podium || {};
+        const oldSnapshots = data.podiumDays || null;
+        const through = data.podThrough || null;
         const days = data.days || {};
-        const due = Object.keys(days)
-          .filter((d) => d >= start && d < today && (!through || d > through))
-          .sort();
-        for (const d of due) {
-          let top;
-          // stop at the first unreadable day so podThrough stays contiguous
-          try { top = (await this.list(d)).slice(0, 3); } catch (e) { break; }
-          for (let i = 0; i < top.length; i++) {
-            const t = tally[top[i].name] || [0, 0, 0];
-            t[i] += 1;
-            tally[top[i].name] = t;
+
+        const valid = (entries) => merge(entries || []).slice(0, 3);
+        const copyCounts = (counts) => {
+          const out = {};
+          for (const name of Object.keys(counts || {})) {
+            const t = counts[name];
+            if (t && t.length >= 3) out[name] = [t[0] || 0, t[1] || 0, t[2] || 0];
           }
-          through = d;
-          changed = true;
+          return out;
+        };
+        const snapshotNames = (snapshot) => Array.isArray(snapshot)
+          ? (snapshot || []).slice(0, 3)
+          : ((snapshot && snapshot.names) || []).slice(0, 3);
+        const addDay = (tally, names) => {
+          (names || []).slice(0, 3).forEach((name, i) => {
+            if (!name) return;
+            const t = tally[name] || [0, 0, 0];
+            t[i] += 1;
+            tally[name] = t;
+          });
+        };
+        const subtractDay = (tally, names) => {
+          (names || []).slice(0, 3).forEach((name, i) => {
+            if (!name || !tally[name]) return;
+            tally[name][i] = Math.max(0, tally[name][i] - 1);
+          });
+        };
+        const buildTally = (base, snaps) => {
+          const out = copyCounts(base);
+          for (const d of Object.keys(snaps).sort()) addDay(out, snapshotNames(snaps[d]));
+          return out;
+        };
+
+        // Reconcile every retained past day so a score that reached only one
+        // provider is seen too.  Saved snapshots preserve days that have
+        // already fallen out of the ten-day score retention window.
+        const pastKeys = Array.from(new Set([
+          ...Object.keys(days).filter((d) => d >= start && d < today),
+          ...Object.keys(oldSnapshots || {}).filter((d) => d >= start && d < today),
+        ])).sort();
+        const snapshots = {};
+        const topByDay = {};
+        for (const d of pastKeys) {
+          const old = oldSnapshots && oldSnapshots[d];
+          const oldNames = snapshotNames(old);
+          const oldScores = old && !Array.isArray(old) ? old.scores : null;
+          if (old && !days[d]) {
+            // Only the small top-three snapshot is needed after score retention
+            // has pruned the full day; do not keep a second full copy forever.
+            snapshots[d] = { names: oldNames, scores: null };
+            continue;
+          }
+          let top = null;
+          try {
+            const source = hintDay === d && hintEntries ? hintEntries : await this.list(d);
+            top = valid(source);
+          } catch (e) { /* retain the last known podium for this day */ }
+          if (top) {
+            topByDay[d] = top;
+            snapshots[d] = { names: top.map((e) => e.name), scores: days[d] || null };
+          } else if (old) {
+            snapshots[d] = { names: oldNames, scores: oldScores };
+          }
         }
+
+        let live = [];
+        if (today >= start) {
+          try {
+            const source = hintDay === today && hintEntries ? hintEntries : await this.list(today);
+            live = valid(source);
+          } catch (e) { /* the absorbed tally still shows */ }
+        }
+
+        // Migrate the old aggregate tally without counting its known days a
+        // second time.  If every absorbed day is still available, rebuild from
+        // scratch; otherwise retain the unreconstructable legacy counts.
+        let base = copyCounts(data.podiumBase || {});
+        if (!oldSnapshots && !data.podiumBase && Object.keys(oldTally).length) {
+          const end = through && through < today ? through : today;
+          let complete = !through;
+          if (through) {
+            complete = true;
+            for (let d = start; d <= end; d = addDays(d, 1)) {
+              if (!(d in days) && d !== today) { complete = false; break; }
+            }
+          }
+          if (complete) {
+            base = {};
+          } else {
+            base = copyCounts(oldTally);
+            const included = pastKeys.filter((d) => !through || d <= through);
+            if (through && through >= today && today >= start) included.push(today);
+            for (const d of included) {
+              const names = d === today
+                ? live.map((e) => e.name)
+                : topByDay[d] ? topByDay[d].map((e) => e.name) : snapshotNames(snapshots[d]);
+              subtractDay(base, names);
+            }
+          }
+        } else if (oldSnapshots && data.podiumBase === undefined) {
+          // A partially migrated bag may have snapshots but no base yet.
+          base = copyCounts(oldTally);
+          for (const d of Object.keys(oldSnapshots)) subtractDay(base, snapshotNames(oldSnapshots[d]));
+        }
+        const tally = buildTally(base, snapshots);
+
+        const snapshotDays = Object.keys(snapshots).sort();
+        const lastSnapshot = snapshotDays[snapshotDays.length - 1] || null;
+        let nextThrough = through;
+        if (!nextThrough || (lastSnapshot && lastSnapshot > nextThrough)) nextThrough = lastSnapshot;
+        // A day that was marked absorbed while it was still today must not
+        // remain in the stored past-day tally after the date rolls over.
+        if (through && through >= today) nextThrough = lastSnapshot;
+
         const fast = keepFast(data.fast);
         // pre-cutoff records in the store must be cleaned out
         if (JSON.stringify(fast) !== JSON.stringify(data.fast || {})) changed = true;
@@ -956,35 +1053,43 @@
         };
         for (const d of Object.keys(days)) if (d >= FAST_SINCE) fold(d, days[d]);
         if (hintDay && hintDay >= FAST_SINCE && hintEntries) fold(hintDay, hintEntries);
+
+        if (!oldSnapshots || data.podiumBase === undefined ||
+            JSON.stringify(oldTally) !== JSON.stringify(tally) ||
+            JSON.stringify(data.podiumDays || {}) !== JSON.stringify(snapshots) ||
+            JSON.stringify(data.podiumBase || {}) !== JSON.stringify(base) ||
+            (data.podThrough || null) !== nextThrough) changed = true;
         if (changed) {
           data.podium = tally;
-          data.podThrough = through;
+          data.podThrough = nextThrough;
           data.podStart = start;
+          data.podiumDays = snapshots;
+          data.podiumBase = base;
           data.fast = fast;
           await rest.writeData(data);
           // A concurrent submit may have PUT an older bag over ours — re-read
-          // and put the missing pieces back (counts re-add only when
-          // genuinely lost, so no double counting).
+          // and put the missing pieces back.  Daily snapshots make the tally
+          // replacement idempotent rather than additive.
           const back = await rest.readData().catch(() => null);
           if (back) {
             const lostTally = back.podStart !== start ||
-              (through && (!back.podThrough || back.podThrough < through));
+              JSON.stringify(back.podium || {}) !== JSON.stringify(tally) ||
+              JSON.stringify(back.podiumDays || {}) !== JSON.stringify(snapshots) ||
+              JSON.stringify(back.podiumBase || {}) !== JSON.stringify(base) ||
+              (back.podThrough || null) !== nextThrough;
             const lostFast = JSON.stringify(back.fast || {}) !== JSON.stringify(fast);
             if (lostTally || lostFast) {
               if (lostTally) {
                 back.podium = tally;
-                back.podThrough = through;
+                back.podThrough = nextThrough;
                 back.podStart = start;
+                back.podiumDays = snapshots;
+                back.podiumBase = base;
               }
               if (lostFast) back.fast = mergeFast(keepFast(back.fast), fast);
               await rest.writeData(back).catch(() => {});
             }
           }
-        }
-        let live = [];
-        if (hintDay === today && hintEntries) live = hintEntries.slice(0, 3);
-        else if (today >= start) {
-          try { live = (await this.list(today)).slice(0, 3); } catch (e) { /* still shows */ }
         }
         return { start, tally, live, fast };
       }
