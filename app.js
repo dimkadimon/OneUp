@@ -1066,11 +1066,15 @@
           data.podiumDays = snapshots;
           data.podiumBase = base;
           data.fast = fast;
-          await rest.writeData(data);
+          let writeFailed = false;
+          try { await rest.writeData(data); } catch (e) { writeFailed = true; }
+          // A successful read is enough to show the reconciled result.  A
+          // write outage (including the public API's request limit) must not
+          // make the podium disappear when there is no cached copy yet.
           // A concurrent submit may have PUT an older bag over ours — re-read
           // and put the missing pieces back.  Daily snapshots make the tally
           // replacement idempotent rather than additive.
-          const back = await rest.readData().catch(() => null);
+          const back = writeFailed ? null : await rest.readData().catch(() => null);
           if (back) {
             const lostTally = back.podStart !== start ||
               JSON.stringify(back.podium || {}) !== JSON.stringify(tally) ||
