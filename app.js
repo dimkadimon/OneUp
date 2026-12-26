@@ -911,10 +911,11 @@
         return base;
       },
       // Cumulative 1st/2nd/3rd finishes and the fastest time per grid size.
-      // Each absorbed day's top three is kept in podiumDays.  Rebuilding the
-      // tally from those snapshots lets a later score replace that day's
-      // medals instead of leaving the original positions behind.  Today's
-      // live top three remains separate, so it is never counted twice.
+      // Each counted day's top three is kept in podiumDays, including today.
+      // Rebuilding the cumulative tally from those snapshots lets a later
+      // score replace that day's medals instead of leaving the original
+      // positions behind.  The render flag prevents today's live entries from
+      // being added a second time; older caches without the flag still work.
       async podium(today, hintDay, hintEntries) {
         if (!enabled || !REST_ID) throw new Error('no podium store');
         let data = await rest.readData();   // unreadable → caller falls back
@@ -1029,14 +1030,25 @@
           base = copyCounts(oldTally);
           for (const d of Object.keys(oldSnapshots)) subtractDay(base, snapshotNames(oldSnapshots[d]));
         }
+        // Today is part of the cumulative tally too, not just a separate live
+        // display row.  This makes the saved tally and every cache reflect the
+        // latest standings, including a player's new silver or bronze.
+        if (today >= start) {
+          snapshots[today] = {
+            names: live.map((e) => e.name),
+            scores: days[today] || null,
+          };
+        }
         const tally = buildTally(base, snapshots);
 
-        const snapshotDays = Object.keys(snapshots).sort();
-        const lastSnapshot = snapshotDays[snapshotDays.length - 1] || null;
+        // podThrough tracks absorbed past days only; today's snapshot must not
+        // advance it while the day is still live.
+        const pastSnapshotDays = Object.keys(snapshots).filter((d) => d < today).sort();
+        const lastSnapshot = pastSnapshotDays[pastSnapshotDays.length - 1] || null;
         let nextThrough = through;
         if (!nextThrough || (lastSnapshot && lastSnapshot > nextThrough)) nextThrough = lastSnapshot;
-        // A day that was marked absorbed while it was still today must not
-        // remain in the stored past-day tally after the date rolls over.
+        // A day marked absorbed while it was still today must not keep that
+        // marker after rollover; its snapshot will be reconciled as a past day.
         if (through && through >= today) nextThrough = lastSnapshot;
 
         const fast = keepFast(data.fast);
@@ -1095,7 +1107,7 @@
             }
           }
         }
-        return { start, tally, live, fast };
+        return { start, tally, live, fast, tallyIncludesLive: true };
       }
     };
   })();
@@ -1185,11 +1197,15 @@
       const t = pod.tally[name];
       if (t && t[0] + t[1] + t[2] > 0) counts.set(name, t.slice());
     }
-    (pod.live || []).forEach((e, i) => {
-      const t = counts.get(e.name) || [0, 0, 0];
-      t[i] += 1;
-      counts.set(e.name, t);
-    });
+    // New podium results already include today in tally.  Older cached
+    // results predate that flag and still carry today only in live.
+    if (!pod.tallyIncludesLive) {
+      (pod.live || []).forEach((e, i) => {
+        const t = counts.get(e.name) || [0, 0, 0];
+        t[i] += 1;
+        counts.set(e.name, t);
+      });
+    }
     const rows = Array.from(counts.entries())
       .sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1]
         || b[1][2] - a[1][2] || a[0].localeCompare(b[0]));
