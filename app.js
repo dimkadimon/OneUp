@@ -916,7 +916,7 @@
       // score replace that day's medals instead of leaving the original
       // positions behind.  The render flag prevents today's live entries from
       // being added a second time; older caches without the flag still work.
-      async podium(today, hintDay, hintEntries) {
+      async podium(today, hintDay, hintEntries, onSnapshot) {
         if (!enabled || !REST_ID) throw new Error('no podium store');
         let data = await rest.readData();   // unreadable → caller falls back
         let changed = false;
@@ -958,6 +958,39 @@
           for (const d of Object.keys(snaps).sort()) addDay(out, snapshotNames(snaps[d]));
           return out;
         };
+
+        const fast = keepFast(data.fast);
+        // pre-cutoff records in the store must be cleaned out
+        if (JSON.stringify(fast) !== JSON.stringify(data.fast || {})) changed = true;
+        const fold = (day, entries) => {
+          const n = sizeFor(day);
+          if (!n) return;
+          for (const e of entries || []) {
+            if (!e || !e.name || !(e.cs > 0)) continue;
+            const cur = fast[String(n)];
+            if (!cur || e.cs < cur[0]) { fast[String(n)] = [e.cs, e.name, day]; changed = true; }
+          }
+        };
+        for (const d of Object.keys(days)) if (d >= FAST_SINCE) fold(d, days[d]);
+        if (hintDay && hintDay >= FAST_SINCE && hintEntries) fold(hintDay, hintEntries);
+
+        // Show the last persisted cumulative view as soon as the REST read
+        // succeeds. Reconciliation and persistence can still be in flight;
+        // callers can use this provisional snapshot without replacing a
+        // newer device cache. The final render below remains authoritative.
+        if (typeof onSnapshot === 'function') {
+          const storedTally = copyCounts(data.podium);
+          const snapshot = {
+            start,
+            tally: Object.keys(storedTally).length ? storedTally
+              : buildTally(copyCounts(data.podiumBase || {}), data.podiumDays || {}),
+            live: [],
+            fast,
+            liveDay: today,
+            tallyIncludesLive: true,
+          };
+          try { onSnapshot(snapshot); } catch (e) { /* rendering is best effort */ }
+        }
 
         // Reconcile every retained past day so a score that reached only one
         // provider is seen too.  Saved snapshots preserve days that have
@@ -1050,21 +1083,6 @@
         // A day marked absorbed while it was still today must not keep that
         // marker after rollover; its snapshot will be reconciled as a past day.
         if (through && through >= today) nextThrough = lastSnapshot;
-
-        const fast = keepFast(data.fast);
-        // pre-cutoff records in the store must be cleaned out
-        if (JSON.stringify(fast) !== JSON.stringify(data.fast || {})) changed = true;
-        const fold = (day, entries) => {
-          const n = sizeFor(day);
-          if (!n) return;
-          for (const e of entries || []) {
-            if (!e || !e.name || !(e.cs > 0)) continue;
-            const cur = fast[String(n)];
-            if (!cur || e.cs < cur[0]) { fast[String(n)] = [e.cs, e.name, day]; changed = true; }
-          }
-        };
-        for (const d of Object.keys(days)) if (d >= FAST_SINCE) fold(d, days[d]);
-        if (hintDay && hintDay >= FAST_SINCE && hintEntries) fold(hintDay, hintEntries);
 
         if (!oldSnapshots || data.podiumBase === undefined ||
             JSON.stringify(oldTally) !== JSON.stringify(tally) ||
@@ -1180,7 +1198,7 @@
   }
 
   /** Cumulative 1st/2nd/3rd finishes and fastest times — under the board. */
-  function renderPodium(pod) {
+  function renderPodium(pod, persist = true) {
     const box = $('#podiumBox');
     const list = $('#podiumList');
     const status = $('#podiumStatus');
@@ -1191,7 +1209,7 @@
       if (fb0) fb0.hidden = true;
       return;
     }
-    store.set('pod-cache', pod);   // last good render — read failures reuse it
+    if (persist) store.set('pod-cache', pod);   // last good render — read failures reuse it
     const counts = new Map();
     for (const name of Object.keys(pod.tally || {})) {
       const t = pod.tally[name];
@@ -1273,9 +1291,9 @@
   /** On a store read failure, show the last render instead of blanking.
       If this device has the latest daily entries, replace the cached live
       podium with them so an old initial ranking cannot survive a refresh. */
-  function renderPodiumCached(entries, day) {
+  function renderPodiumCached(entries, day, fallback) {
     const cached = store.get('pod-cache', null);
-    if (!cached) { renderPodium(null); return; }
+    if (!cached) { renderPodium(fallback || null, false); return; }
     if (!Array.isArray(entries) || !entries.length || day !== todayStr() ||
         (cached.liveDay && cached.liveDay !== day)) {
       renderPodium(cached);
@@ -1320,6 +1338,9 @@
       renderPodium(null);
       return;
     }
+    // Keep the last good cumulative view visible while fresh data loads.
+    const cachedPod = store.get('pod-cache', null);
+    if (cachedPod) renderPodium(cachedPod);
     try {
       const remote = await lb.list(day);
       const local = localScores(day);
@@ -1345,9 +1366,18 @@
         ? 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today'
           + (kept.length ? ' · ' + kept.length + ' on this device only' : '')
         : 'Global leaderboard is empty today.');
+      let provisionalPod = null;
       try {
-        renderPodium(await lb.podium(todayStr(), day, entries));
-      } catch (err) { renderPodiumCached(entries, day); }   // read failed — reconcile the cached live result
+        renderPodium(await lb.podium(todayStr(), day, entries, (snapshot) => {
+          // On a fresh device, show the persisted cumulative view while the
+          // reconciliation and writes finish. Never overwrite a newer cache
+          // with this provisional snapshot.
+          if (!entries.length && !store.get('pod-cache', null)) {
+            provisionalPod = snapshot;
+            renderPodium(snapshot, false);
+          }
+        }));
+      } catch (err) { renderPodiumCached(entries, day, provisionalPod); }   // read failed — reconcile the cached live result
     } catch (err) {
       renderLB(localScores(day), 'Global leaderboard unreachable — showing scores saved on this device.');
       renderPodiumCached();
