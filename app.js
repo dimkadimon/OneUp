@@ -129,6 +129,77 @@
     return man.cycle[i % man.cycle.length];
   }
 
+  const FAST_TOP_LIMIT = 3;
+
+  /** A fast record is [centiseconds, name, day].  Older bags store just one
+      record per size; fastTop stores an array of records instead. */
+  function validFastRecord(v) {
+    return Array.isArray(v) && v.length >= 3 && v[0] > 0 && isFinite(v[0]) &&
+      typeof v[1] === 'string' && v[1] && typeof v[2] === 'string' &&
+      v[2] >= FAST_SINCE;
+  }
+
+  function fastRecords(value) {
+    if (!Array.isArray(value)) return [];
+    if (validFastRecord(value)) return [[value[0], value[1], value[2]]];
+    const out = [];
+    for (const v of value) {
+      if (validFastRecord(v)) out.push([v[0], v[1], v[2]]);
+    }
+    return out;
+  }
+
+  /** Add one daily result, replacing a slower result for the same player/day.
+      The list stays sorted and capped at three records. */
+  function addFastRecord(records, record) {
+    const before = JSON.stringify(records);
+    const at = records.findIndex((v) => v[1] === record[1] && v[2] === record[2]);
+    if (at >= 0) {
+      if (record[0] < records[at][0]) records[at] = record;
+    } else {
+      records.push(record);
+    }
+    records.sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]) ||
+      a[2].localeCompare(b[2]));
+    if (records.length > FAST_TOP_LIMIT) records.length = FAST_TOP_LIMIT;
+    return before !== JSON.stringify(records);
+  }
+
+  function normalizeFastTop(bag) {
+    const out = {};
+    for (const k of Object.keys(bag || {})) {
+      const records = [];
+      for (const v of fastRecords(bag[k])) addFastRecord(records, v);
+      if (records.length) out[k] = records;
+    }
+    return out;
+  }
+
+  function mergeFastTop(a, b) {
+    const out = normalizeFastTop(a);
+    for (const k of Object.keys(b || {})) {
+      const records = out[k] || [];
+      for (const v of fastRecords(b[k])) addFastRecord(records, v);
+      if (records.length) out[k] = records;
+    }
+    return out;
+  }
+
+  function addFastTopRecord(bag, n, record) {
+    const k = String(n);
+    const records = bag[k] || [];
+    addFastRecord(records, record);
+    if (records.length) bag[k] = records;
+  }
+
+  /** Keep the legacy single-best field in sync with the top-three bag. */
+  function syncFastBest(fast, fastTop) {
+    for (const k of Object.keys(fastTop || {})) {
+      const best = fastTop[k] && fastTop[k][0];
+      if (best && (!fast[k] || best[0] < fast[k][0])) fast[k] = best;
+    }
+  }
+
   async function loadManifest() {
     const r = await fetch('puzzles/manifest.json', { cache: 'no-store' });
     if (!r.ok) throw new Error('manifest ' + r.status);
@@ -910,7 +981,7 @@
         if (!ok.some(Boolean)) throw new Error('no store accepted the score');
         return base;
       },
-      // Cumulative 1st/2nd/3rd finishes and the fastest time per grid size.
+      // Cumulative 1st/2nd/3rd finishes and the top three times per grid size.
       // Each counted day's top three is kept in podiumDays, including today.
       // Rebuilding the cumulative tally from those snapshots lets a later
       // score replace that day's medals instead of leaving the original
@@ -960,19 +1031,24 @@
         };
 
         const fast = keepFast(data.fast);
-        // pre-cutoff records in the store must be cleaned out
-        if (JSON.stringify(fast) !== JSON.stringify(data.fast || {})) changed = true;
+        // Keep the old single-best field for older clients, and maintain a
+        // separate top-three bag for the expanded board.
+        const fastTop = mergeFastTop(data.fastTop, fast);
+        syncFastBest(fast, fastTop);
         const fold = (day, entries) => {
           const n = sizeFor(day);
           if (!n) return;
           for (const e of entries || []) {
             if (!e || !e.name || !(e.cs > 0)) continue;
-            const cur = fast[String(n)];
-            if (!cur || e.cs < cur[0]) { fast[String(n)] = [e.cs, e.name, day]; changed = true; }
+            addFastTopRecord(fastTop, n, [e.cs, e.name, day]);
           }
         };
         for (const d of Object.keys(days)) if (d >= FAST_SINCE) fold(d, days[d]);
         if (hintDay && hintDay >= FAST_SINCE && hintEntries) fold(hintDay, hintEntries);
+        syncFastBest(fast, fastTop);
+        // Pre-cutoff records and legacy-only bags are migrated on sight.
+        if (JSON.stringify(fast) !== JSON.stringify(data.fast || {})) changed = true;
+        if (JSON.stringify(fastTop) !== JSON.stringify(data.fastTop || {})) changed = true;
 
         // Show the last persisted cumulative view as soon as the REST read
         // succeeds. Reconciliation and persistence can still be in flight;
@@ -986,6 +1062,7 @@
               : buildTally(copyCounts(data.podiumBase || {}), data.podiumDays || {}),
             live: [],
             fast,
+            fastTop,
             liveDay: today,
             tallyIncludesLive: true,
           };
@@ -1096,6 +1173,7 @@
           data.podiumDays = snapshots;
           data.podiumBase = base;
           data.fast = fast;
+          data.fastTop = fastTop;
           let writeFailed = false;
           try { await rest.writeData(data); } catch (e) { writeFailed = true; }
           // A successful read is enough to show the reconciled result.  A
@@ -1111,7 +1189,8 @@
               JSON.stringify(back.podiumDays || {}) !== JSON.stringify(snapshots) ||
               JSON.stringify(back.podiumBase || {}) !== JSON.stringify(base) ||
               (back.podThrough || null) !== nextThrough;
-            const lostFast = JSON.stringify(back.fast || {}) !== JSON.stringify(fast);
+            const lostFast = JSON.stringify(back.fast || {}) !== JSON.stringify(fast) ||
+              JSON.stringify(back.fastTop || {}) !== JSON.stringify(fastTop);
             if (lostTally || lostFast) {
               if (lostTally) {
                 back.podium = tally;
@@ -1120,12 +1199,18 @@
                 back.podiumDays = snapshots;
                 back.podiumBase = base;
               }
-              if (lostFast) back.fast = mergeFast(keepFast(back.fast), fast);
+              if (lostFast) {
+                const backFast = keepFast(back.fast);
+                back.fastTop = mergeFastTop(back.fastTop, fastTop);
+                back.fastTop = mergeFastTop(back.fastTop, backFast);
+                back.fast = mergeFast(backFast, fast);
+                syncFastBest(back.fast, back.fastTop);
+              }
               await rest.writeData(back).catch(() => {});
             }
           }
         }
-        return { start, tally, live, fast, liveDay: today, tallyIncludesLive: true };
+        return { start, tally, live, fast, fastTop, liveDay: today, tallyIncludesLive: true };
       }
     };
   })();
@@ -1255,32 +1340,47 @@
     });
     box.hidden = false;
 
-    // fastest known time per grid size: size · who · time · when
+    // Top three known times per grid size: rank · size · who · time · when.
+    // Older pods only have fast; fastTop is merged with it for compatibility.
     const fastBox = $('#fastBox');
     const fastList = $('#fastList');
     const fastStatus = $('#fastStatus');
     if (fastBox && fastList && fastStatus) {
-      const rows = Object.keys(pod.fast || {})
-        .map((k) => ({ n: parseInt(k, 10), v: pod.fast[k] }))
-        .filter((r) => r.n > 0 && r.v && r.v[0] > 0 && r.v[1])
-        .sort((a, b) => a.n - b.n);
+      const fastRows = [];
+      const sizes = new Set([
+        ...Object.keys(pod.fastTop || {}),
+        ...Object.keys(pod.fast || {}),
+      ]);
+      for (const k of sizes) {
+        const n = parseInt(k, 10);
+        if (!(n > 0)) continue;
+        const records = [];
+        for (const v of [
+          ...fastRecords(pod.fastTop && pod.fastTop[k]),
+          ...fastRecords(pod.fast && pod.fast[k]),
+        ]) addFastRecord(records, v);
+        records.slice(0, FAST_TOP_LIMIT).forEach((v, idx) => {
+          fastRows.push({ n, rank: idx + 1, v });
+        });
+      }
+      fastRows.sort((a, b) => a.n - b.n || a.rank - b.rank);
       fastList.innerHTML = '';
-      fastStatus.textContent = 'Fastest time per grid size · since ' + prettyDate(FAST_SINCE);
-      if (!rows.length) {
+      fastStatus.textContent = 'Top 3 times per grid size · since ' + prettyDate(FAST_SINCE);
+      if (!fastRows.length) {
         fastBox.hidden = true;
       } else {
-        rows.forEach((r) => {
+        fastRows.forEach((r) => {
           const li = document.createElement('li');
-          const sz = document.createElement('span');
-          sz.className = 'rank';
-          sz.textContent = r.n + '×' + r.n;
+          const rank = document.createElement('span');
+          rank.className = 'rank';
+          rank.textContent = r.rank + '.';
           const nm = document.createElement('span');
           nm.className = 'nm';
-          nm.textContent = r.v[1];
+          nm.textContent = r.n + '×' + r.n + ' · ' + r.v[1];
           const tm = document.createElement('span');
           tm.className = 'tm';
           tm.textContent = fmtTime(r.v[0] * 10) + ' · ' + prettyDate(r.v[2]);
-          li.append(sz, nm, tm);
+          li.append(rank, nm, tm);
           fastList.appendChild(li);
         });
         fastBox.hidden = false;
@@ -1288,26 +1388,28 @@
     }
   }
 
-  /** Return a pod copy with valid daily entries min-folded into fast records. */
+  /** Return a pod copy with valid daily entries folded into both fast bags. */
   function foldFastEntries(pod, entries, day) {
     const out = Object.assign({}, pod);
     if (!Array.isArray(entries) || !entries.length || !(day >= FAST_SINCE)) return out;
     const n = sizeFor(day);
     if (!n) return out;
     const fast = Object.assign({}, out.fast || {});
+    const fastTop = mergeFastTop(out.fastTop, fast);
     for (const e of entries) {
       if (!e || !e.name || !(e.cs > 0)) continue;
-      const cur = fast[String(n)];
-      if (!cur || e.cs < cur[0]) fast[String(n)] = [e.cs, e.name, day];
+      addFastTopRecord(fastTop, n, [e.cs, e.name, day]);
     }
+    syncFastBest(fast, fastTop);
     out.fast = fast;
+    out.fastTop = fastTop;
     return out;
   }
 
   /** On a store read failure, show the last render instead of blanking.
       If this device has the latest daily entries, replace the cached live
       podium with them so an old initial ranking cannot survive a refresh.
-      The same entries also min-fold into the fastest-per-size records. */
+      The same entries also fold into the fastest-per-size records. */
   function renderPodiumCached(entries, day, fallback) {
     const cached = store.get('pod-cache', null);
     const base = cached || fallback;

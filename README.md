@@ -127,7 +127,8 @@ the size you are playing, and finishing offers *Next practice puzzle*.
 
 * **Play** — the menu, then the board, the two number rows and the win panel.
 * **Leaderboard** — today's fastest solvers: the **top ten**, then a line with
-  your own time and where you rank.
+  your own time and where you rank. The panel also shows cumulative podium
+  finishes and the **top three times for each grid size**.
 * **About** — the rules, a small picture of an annotated board, and the credit
   for the original game.
 
