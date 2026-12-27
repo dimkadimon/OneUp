@@ -1288,19 +1288,38 @@
     }
   }
 
+  /** Return a pod copy with valid daily entries min-folded into fast records. */
+  function foldFastEntries(pod, entries, day) {
+    const out = Object.assign({}, pod);
+    if (!Array.isArray(entries) || !entries.length || !(day >= FAST_SINCE)) return out;
+    const n = sizeFor(day);
+    if (!n) return out;
+    const fast = Object.assign({}, out.fast || {});
+    for (const e of entries) {
+      if (!e || !e.name || !(e.cs > 0)) continue;
+      const cur = fast[String(n)];
+      if (!cur || e.cs < cur[0]) fast[String(n)] = [e.cs, e.name, day];
+    }
+    out.fast = fast;
+    return out;
+  }
+
   /** On a store read failure, show the last render instead of blanking.
       If this device has the latest daily entries, replace the cached live
-      podium with them so an old initial ranking cannot survive a refresh. */
+      podium with them so an old initial ranking cannot survive a refresh.
+      The same entries also min-fold into the fastest-per-size records. */
   function renderPodiumCached(entries, day, fallback) {
     const cached = store.get('pod-cache', null);
-    if (!cached) { renderPodium(fallback || null, false); return; }
+    const base = cached || fallback;
+    if (!base) { renderPodium(null, false); return; }
+    const pod = foldFastEntries(base, entries, day);
+    if (!cached) { renderPodium(pod, false); return; }
     if (!Array.isArray(entries) || !entries.length || day !== todayStr() ||
         (cached.liveDay && cached.liveDay !== day)) {
-      renderPodium(cached);
+      renderPodium(pod);
       return;
     }
     const current = lb.merge(entries).slice(0, 3);
-    const pod = Object.assign({}, cached);
     if (pod.tallyIncludesLive) {
       // This cache already contains its old live result in tally.  Remove
       // that contribution before adding the latest current-day result.
@@ -1411,7 +1430,12 @@
       updateWinStats();
     } catch (err) {
       setSubmitStatus('Could not reach the global leaderboard — your time is saved on this device.');
-      renderLB(localScores(game.date), 'Offline: showing scores saved on this device.');
+      const local = localScores(game.date);
+      renderLB(local, 'Offline: showing scores saved on this device.');
+      const cached = store.get('pod-cache', null);
+      // A local score can still improve the device's fastest view. Do not
+      // reconcile medals from an incomplete offline list.
+      if (cached) renderPodium(foldFastEntries(cached, local, game.date));
       $('#submitBtn').disabled = false;
     }
   }
