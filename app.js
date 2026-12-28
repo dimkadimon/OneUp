@@ -991,12 +991,25 @@
         if (!enabled || !REST_ID) throw new Error('no podium store');
         let data = await rest.readData();   // unreadable → caller falls back
         let changed = false;
-        if (!data.podStart) { data.podStart = today; changed = true; }  // recording starts today
+        const days = data.days || {};
+        if (!data.podStart) {
+          // A missing podStart normally means a new tally.  If the store also
+          // has established prior score history, however, its podium metadata
+          // was lost and the retained podium-era days must be rebuilt.  Keep
+          // the one-prior-day first-run case from counting retroactively.
+          const priorPodiumDays = Object.keys(days).filter((d) =>
+            d >= FAST_SINCE && d < today && (days[d] || []).length);
+          const hasPrePodiumScores = Object.keys(days).some((d) =>
+            d < FAST_SINCE && (days[d] || []).length);
+          const recover = priorPodiumDays.length > 0 &&
+            (hasPrePodiumScores || priorPodiumDays.length > 1);
+          data.podStart = recover && today >= FAST_SINCE ? FAST_SINCE : today;
+          changed = true;
+        }
         const start = data.podStart;
         const oldTally = data.podium || {};
         const oldSnapshots = data.podiumDays || null;
         const through = data.podThrough || null;
-        const days = data.days || {};
 
         const valid = (entries) => merge(entries || []).slice(0, 3);
         const copyCounts = (counts) => {
