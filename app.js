@@ -939,16 +939,23 @@
     if (REST_ID) providers.push(rest);
     if (KV_APP) providers.push(kv);
 
+    async function readList(day) {
+      if (!enabled) throw new Error('disabled');
+      const results = await Promise.all(providers.map((p) => p.read(day).catch(() => null)));
+      if (results.every((r) => r === null)) throw new Error('leaderboard unavailable');
+      let all = [];
+      for (const r of results) if (r) all = all.concat(r);
+      return { entries: merge(all), complete: results.every((r) => r !== null) };
+    }
+
     return {
       enabled,
       merge,
       async list(day) {
-        if (!enabled) throw new Error('disabled');
-        const results = await Promise.all(providers.map((p) => p.read(day).catch(() => null)));
-        if (results.every((r) => r === null)) throw new Error('leaderboard unavailable');
-        let all = [];
-        for (const r of results) if (r) all = all.concat(r);
-        return merge(all);
+        return (await readList(day)).entries;
+      },
+      async listDetailed(day) {
+        return readList(day);
       },
       async submit(day, name, cs) {
         if (!enabled) throw new Error('disabled');
@@ -1050,7 +1057,7 @@
         syncFastBest(fast, fastTop);
         const fold = (day, entries) => {
           const n = sizeFor(day);
-          if (!n) return;
+          if (!n || day < FAST_SINCE) return;
           for (const e of entries || []) {
             if (!e || !e.name || !(e.cs > 0)) continue;
             addFastTopRecord(fastTop, n, [e.cs, e.name, day]);
@@ -1059,9 +1066,6 @@
         for (const d of Object.keys(days)) if (d >= FAST_SINCE) fold(d, days[d]);
         if (hintDay && hintDay >= FAST_SINCE && hintEntries) fold(hintDay, hintEntries);
         syncFastBest(fast, fastTop);
-        // Pre-cutoff records and legacy-only bags are migrated on sight.
-        if (JSON.stringify(fast) !== JSON.stringify(data.fast || {})) changed = true;
-        if (JSON.stringify(fastTop) !== JSON.stringify(data.fastTop || {})) changed = true;
 
         // Show the last persisted cumulative view as soon as the REST read
         // succeeds. Reconciliation and persistence can still be in flight;
@@ -1074,8 +1078,8 @@
             tally: Object.keys(storedTally).length ? storedTally
               : buildTally(copyCounts(data.podiumBase || {}), data.podiumDays || {}),
             live: [],
-            fast,
-            fastTop,
+            fast: Object.assign({}, fast),
+            fastTop: normalizeFastTop(fastTop),
             liveDay: today,
             tallyIncludesLive: true,
           };
@@ -1083,11 +1087,17 @@
         }
 
         // Reconcile every retained past day so a score that reached only one
-        // provider is seen too.  Saved snapshots preserve days that have
-        // already fallen out of the ten-day score retention window.
+        // provider is seen too.  Include the recent calendar window, not just
+        // REST keys: a day can exist only in KV and still be missing there.
+        // Saved snapshots preserve older days that have fallen out of retention.
+        const recentDays = new Set();
+        for (let d = addDays(today, -KEEP_DAYS); d < today; d = addDays(d, 1)) {
+          if (d >= start) recentDays.add(d);
+        }
         const pastKeys = Array.from(new Set([
           ...Object.keys(days).filter((d) => d >= start && d < today),
           ...Object.keys(oldSnapshots || {}).filter((d) => d >= start && d < today),
+          ...recentDays,
         ])).sort();
         const snapshots = {};
         const topByDay = {};
@@ -1095,32 +1105,50 @@
           const old = oldSnapshots && oldSnapshots[d];
           const oldNames = snapshotNames(old);
           const oldScores = old && !Array.isArray(old) ? old.scores : null;
-          if (old && !days[d]) {
+          if (old && !days[d] && !recentDays.has(d) && hintDay !== d) {
             // Only the small top-three snapshot is needed after score retention
             // has pruned the full day; do not keep a second full copy forever.
             snapshots[d] = { names: oldNames, scores: null };
             continue;
           }
           let top = null;
+          let complete = false;
           try {
-            const source = hintDay === d && hintEntries ? hintEntries : await this.list(d);
-            top = valid(source);
+            if (hintDay === d && hintEntries) {
+              top = valid(hintEntries);
+              complete = true;
+            } else {
+              const detailed = await this.listDetailed(d);
+              top = valid(detailed.entries);
+              complete = detailed.complete;
+            }
           } catch (e) { /* retain the last known podium for this day */ }
-          if (top) {
-            topByDay[d] = top;
-            snapshots[d] = { names: top.map((e) => e.name), scores: days[d] || null };
+          if (top !== null) {
+            // If REST lacks this day and only one provider answered, retain
+            // the old snapshot rather than erasing medals with a partial read.
+            const canReplace = complete || !!days[d] || !old;
+            if (canReplace) {
+              topByDay[d] = top;
+              snapshots[d] = { names: top.map((e) => e.name), scores: days[d] || null };
+              fold(d, top);
+            } else if (old) {
+              snapshots[d] = { names: oldNames, scores: oldScores };
+            }
           } else if (old) {
             snapshots[d] = { names: oldNames, scores: oldScores };
           }
         }
+        syncFastBest(fast, fastTop);
 
         let live = [];
         if (today >= start) {
           try {
             const source = hintDay === today && hintEntries ? hintEntries : await this.list(today);
             live = valid(source);
+            fold(today, live);
           } catch (e) { /* the absorbed tally still shows */ }
         }
+        syncFastBest(fast, fastTop);
 
         // Migrate the old aggregate tally without counting its known days a
         // second time.  If every absorbed day is still available, rebuild from
@@ -1173,6 +1201,10 @@
         // A day marked absorbed while it was still today must not keep that
         // marker after rollover; its snapshot will be reconciled as a past day.
         if (through && through >= today) nextThrough = lastSnapshot;
+
+        // Pre-cutoff records and legacy-only bags are migrated on sight.
+        if (JSON.stringify(fast) !== JSON.stringify(data.fast || {})) changed = true;
+        if (JSON.stringify(fastTop) !== JSON.stringify(data.fastTop || {})) changed = true;
 
         if (!oldSnapshots || data.podiumBase === undefined ||
             JSON.stringify(oldTally) !== JSON.stringify(tally) ||
