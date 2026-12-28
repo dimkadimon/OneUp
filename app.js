@@ -1114,14 +1114,15 @@
           let top = null;
           let complete = false;
           try {
-            if (hintDay === d && hintEntries) {
-              top = valid(hintEntries);
-              complete = true;
-            } else {
-              const detailed = await this.listDetailed(d);
-              top = valid(detailed.entries);
-              complete = detailed.complete;
-            }
+            const detailed = await this.listDetailed(d);
+            // A refresh hint can contain only the provider that answered.
+            // Use it as an additional entry source, never as proof that the
+            // read was complete.
+            const source = hintDay === d && hintEntries
+              ? merge(detailed.entries.concat(hintEntries))
+              : detailed.entries;
+            top = valid(source);
+            complete = detailed.complete;
           } catch (e) { /* retain the last known podium for this day */ }
           if (top !== null) {
             // If REST lacks this day and only one provider answered, retain
@@ -1141,12 +1142,20 @@
         syncFastBest(fast, fastTop);
 
         let live = [];
+        let todayComplete = false;
+        let tallyIncludesLive = true;
+        let livePending = false;
+        const oldToday = oldSnapshots && oldSnapshots[today];
         if (today >= start) {
           try {
-            const source = hintDay === today && hintEntries ? hintEntries : await this.list(today);
+            const detailed = await this.listDetailed(today);
+            const source = hintDay === today && hintEntries
+              ? merge(detailed.entries.concat(hintEntries))
+              : detailed.entries;
             live = valid(source);
-            fold(today, live);
-          } catch (e) { /* the absorbed tally still shows */ }
+            todayComplete = detailed.complete;
+            if (todayComplete) fold(today, live);
+          } catch (e) { /* retain the last known podium for today */ }
         }
         syncFastBest(fast, fastTop);
 
@@ -1183,12 +1192,36 @@
         }
         // Today is part of the cumulative tally too, not just a separate live
         // display row.  This makes the saved tally and every cache reflect the
-        // latest standings, including a player's new silver or bronze.
+        // latest standings, including a player's new silver or bronze.  An
+        // incomplete provider read is provisional: never replace a known
+        // today snapshot, or persist a partial one as an absorbed day.
         if (today >= start) {
-          snapshots[today] = {
-            names: live.map((e) => e.name),
-            scores: days[today] || null,
-          };
+          if (todayComplete) {
+            snapshots[today] = {
+              names: live.map((e) => e.name),
+              scores: days[today] || null,
+            };
+          } else if (oldToday) {
+            const oldNames = snapshotNames(oldToday);
+            const oldScores = oldToday && !Array.isArray(oldToday) ? oldToday.scores : null;
+            snapshots[today] = { names: oldNames, scores: oldScores };
+            // Keep the cache's live/tally invariant: these are the entries
+            // whose medals are already included in the saved tally.
+            const oldScoreList = Array.isArray(oldScores) ? oldScores : [];
+            live = oldNames.map((name) => {
+              const score = oldScoreList.find((e) => e && e.name === name);
+              // Unknown scores must not become fake fastest-time records.
+              return { name, cs: score && score.cs > 0 ? score.cs : 0 };
+            });
+            tallyIncludesLive = true;
+            livePending = true;
+          } else {
+            // The past-day tally is authoritative; do not present an
+            // incomplete live read as another absorbed podium.
+            live = [];
+            tallyIncludesLive = true;
+            livePending = true;
+          }
         }
         const tally = buildTally(base, snapshots);
 
@@ -1203,15 +1236,20 @@
         if (through && through >= today) nextThrough = lastSnapshot;
 
         // Pre-cutoff records and legacy-only bags are migrated on sight.
-        if (JSON.stringify(fast) !== JSON.stringify(data.fast || {})) changed = true;
-        if (JSON.stringify(fastTop) !== JSON.stringify(data.fastTop || {})) changed = true;
+        const fastChanged = JSON.stringify(fast) !== JSON.stringify(data.fast || {}) ||
+          JSON.stringify(fastTop) !== JSON.stringify(data.fastTop || {});
+        if (fastChanged) changed = true;
 
         if (!oldSnapshots || data.podiumBase === undefined ||
             JSON.stringify(oldTally) !== JSON.stringify(tally) ||
             JSON.stringify(data.podiumDays || {}) !== JSON.stringify(snapshots) ||
             JSON.stringify(data.podiumBase || {}) !== JSON.stringify(base) ||
             (data.podThrough || null) !== nextThrough) changed = true;
-        if (changed) {
+        // A live-day read must be complete before reconciliation is
+        // persisted.  Otherwise a flaky provider can save a partial podium
+        // over a good one; the next complete refresh can apply the bag.
+        const persistAllowed = today < start || todayComplete;
+        if (changed && persistAllowed) {
           data.podium = tally;
           data.podThrough = nextThrough;
           data.podStart = start;
@@ -1254,8 +1292,21 @@
               await rest.writeData(back).catch(() => {});
             }
           }
+        } else if (changed && fastChanged) {
+          // Medal reconciliation is pending, but fastest records are
+          // independent.  Merge them into a fresh bag without touching the
+          // stored podium, so an offline local time can still be recovered.
+          const back = await rest.readData().catch(() => null);
+          if (back) {
+            const backFast = keepFast(back.fast);
+            back.fastTop = mergeFastTop(back.fastTop, fastTop);
+            back.fastTop = mergeFastTop(back.fastTop, backFast);
+            back.fast = mergeFast(backFast, fast);
+            syncFastBest(back.fast, back.fastTop);
+            await rest.writeData(back).catch(() => {});
+          }
         }
-        return { start, tally, live, fast, fastTop, liveDay: today, tallyIncludesLive: true };
+        return { start, tally, live, fast, fastTop, liveDay: today, tallyIncludesLive, livePending };
       }
     };
   })();
@@ -1461,6 +1512,7 @@
     if (!base) { renderPodium(null, false); return; }
     const pod = foldFastEntries(base, entries, day);
     if (!cached) { renderPodium(pod, false); return; }
+    if (pod.livePending) { renderPodium(pod); return; }
     if (!Array.isArray(entries) || !entries.length || day !== todayStr() ||
         (cached.liveDay && cached.liveDay !== day)) {
       renderPodium(pod);
