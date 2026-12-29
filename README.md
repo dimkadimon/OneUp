@@ -129,7 +129,7 @@ the size you are playing, and finishing offers *Next practice puzzle*.
 * **Leaderboard** — today's fastest solvers: the **top ten**, then a line with
   your own time and where you rank. The panel also shows cumulative podium
   finishes and four compact **top-three tables**, one for each grid size, with
-  puzzle numbers instead of dates.
+  clickable puzzle numbers instead of dates; each number opens that daily puzzle.
 * **About** — the rules, a small picture of an annotated board, and the credit
   for the original game.
 

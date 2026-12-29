@@ -1506,7 +1506,19 @@
               values.forEach((value, column) => {
                 const td = document.createElement('td');
                 td.className = classes[column];
-                td.textContent = value;
+                if (column === 3 && puzzleNo > 0) {
+                  const button = document.createElement('button');
+                  button.type = 'button';
+                  button.className = 'puzzle-link';
+                  button.dataset.day = v[2];
+                  button.textContent = value;
+                  button.title = 'View daily puzzle #' + puzzleNo;
+                  button.setAttribute('aria-label', 'View daily puzzle #' + puzzleNo);
+                  button.addEventListener('click', () => { openDailyPuzzle(v[2]); });
+                  td.appendChild(button);
+                } else {
+                  td.textContent = value;
+                }
                 tr.appendChild(td);
               });
               tbody.appendChild(tr);
@@ -1750,6 +1762,20 @@
   async function startDay(dateStr) {
     const puzzle = await loadPuzzle(dateStr);
     beginGame(puzzle, { mode: 'daily', date: dateStr });
+  }
+
+  /** Open the daily puzzle belonging to a fastest-time record. */
+  async function openDailyPuzzle(dateStr) {
+    try {
+      const puzzle = await loadPuzzle(dateStr);
+      selectTab('play');
+      showMenu(false);
+      beginGame(puzzle, { mode: 'daily', date: dateStr });
+    } catch (err) {
+      selectTab('play');
+      showMenu(true);
+      showNotice('Could not load that daily puzzle.', 'error');
+    }
   }
 
   /** Leave the current puzzle cleanly: bank the clock, then save. */
