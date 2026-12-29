@@ -1101,6 +1101,7 @@
         ])).sort();
         const snapshots = {};
         const topByDay = {};
+        const unresolvedDays = new Set();
         for (const d of pastKeys) {
           const old = oldSnapshots && oldSnapshots[d];
           const oldNames = snapshotNames(old);
@@ -1124,19 +1125,23 @@
             top = valid(source);
             complete = detailed.complete;
           } catch (e) { /* retain the last known podium for this day */ }
-          if (top !== null) {
-            // If REST lacks this day and only one provider answered, retain
-            // the old snapshot rather than erasing medals with a partial read.
-            const canReplace = complete || !!days[d] || !old;
-            if (canReplace) {
-              topByDay[d] = top;
-              snapshots[d] = { names: top.map((e) => e.name), scores: days[d] || null };
-              fold(d, top);
-            } else if (old) {
-              snapshots[d] = { names: oldNames, scores: oldScores };
-            }
+          if (complete) {
+            // Only a complete read from both providers may replace a day.
+            // A REST-only or KV-only answer can omit other players entirely.
+            topByDay[d] = top || [];
+            snapshots[d] = {
+              names: (top || []).map((e) => e.name),
+              scores: days[d] || null,
+            };
+            fold(d, top);
           } else if (old) {
+            // Keep the last known podium when a provider is unavailable.
             snapshots[d] = { names: oldNames, scores: oldScores };
+          } else {
+            // With no old snapshot, a partial or empty answer is not proof
+            // that the day had no medals. Leave it pending instead of saving
+            // an empty snapshot and permanently losing that day's medals.
+            unresolvedDays.add(d);
           }
         }
         syncFastBest(fast, fastTop);
@@ -1245,10 +1250,13 @@
             JSON.stringify(data.podiumDays || {}) !== JSON.stringify(snapshots) ||
             JSON.stringify(data.podiumBase || {}) !== JSON.stringify(base) ||
             (data.podThrough || null) !== nextThrough) changed = true;
-        // A live-day read must be complete before reconciliation is
-        // persisted.  Otherwise a flaky provider can save a partial podium
-        // over a good one; the next complete refresh can apply the bag.
-        const persistAllowed = today < start || todayComplete;
+        // A live-day read and every unresolved past day must be complete
+        // before reconciliation is persisted. Otherwise a flaky provider can
+        // save a partial podium over a good one; the next complete refresh can
+        // apply the bag. Fastest records remain independently recoverable.
+        const reconciliationPending = unresolvedDays.size > 0;
+        const persistAllowed = today < start ||
+          (todayComplete && !reconciliationPending);
         if (changed && persistAllowed) {
           data.podium = tally;
           data.podThrough = nextThrough;
@@ -1306,7 +1314,10 @@
             await rest.writeData(back).catch(() => {});
           }
         }
-        return { start, tally, live, fast, fastTop, liveDay: today, tallyIncludesLive, livePending };
+        return {
+          start, tally, live, fast, fastTop, liveDay: today, tallyIncludesLive,
+          livePending, reconciliationPending,
+        };
       }
     };
   })();
@@ -1595,6 +1606,15 @@
     renderPodium(pod);
   }
 
+  /** Never replace a good cached podium with an incomplete reconciliation. */
+  function renderPodiumResult(pod, entries, day, fallback) {
+    if (pod && pod.reconciliationPending) {
+      renderPodiumCached(entries, day, fallback);
+    } else {
+      renderPodium(pod);
+    }
+  }
+
   async function refreshLB() {
     const day = (game.mode === 'daily' && game.date) ? game.date : todayStr();
     $('#lbDay').textContent = day === todayStr() ? '' : '(' + day + ')';
@@ -1633,7 +1653,7 @@
         : 'Global leaderboard is empty today.');
       let provisionalPod = null;
       try {
-        renderPodium(await lb.podium(todayStr(), day, entries, (snapshot) => {
+        const reconciled = await lb.podium(todayStr(), day, entries, (snapshot) => {
           // On a fresh device, show the persisted cumulative view while the
           // reconciliation and writes finish. Never overwrite a newer cache
           // with this provisional snapshot.
@@ -1641,7 +1661,8 @@
             provisionalPod = snapshot;
             renderPodium(snapshot, false);
           }
-        }));
+        });
+        renderPodiumResult(reconciled, entries, day, provisionalPod);
       } catch (err) { renderPodiumCached(entries, day, provisionalPod); }   // read failed — reconcile the cached live result
     } catch (err) {
       renderLB(localScores(day), 'Global leaderboard unreachable — showing scores saved on this device.');
@@ -1669,8 +1690,10 @@
       store.set('submitted.' + game.date, cs);
       const rank = entries.findIndex((e) => e.name === name) + 1;
       renderLB(entries, 'Global leaderboard · ' + entries.length + ' result' + (entries.length === 1 ? '' : 's') + ' today');
-      try { renderPodium(await lb.podium(todayStr(), game.date, entries)); }
-      catch (err) { renderPodiumCached(entries, game.date); }
+      try {
+        const reconciled = await lb.podium(todayStr(), game.date, entries);
+        renderPodiumResult(reconciled, entries, game.date);
+      } catch (err) { renderPodiumCached(entries, game.date); }
       $('#submitBox').hidden = true;
       setSubmitStatus(rank > 0 ? 'You are #' + rank + ' for ' + game.date + '. 🎉' : 'Time recorded. 🎉');
       updateWinStats();
