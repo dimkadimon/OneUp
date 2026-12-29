@@ -558,7 +558,58 @@ footer a:hover { text-decoration: underline; }
   border-top: 1px solid var(--line, #d8e0ec);
 }
 .fastbox .status { margin-bottom: 0; }
-.fastbox .lb { margin-top: 6px; }
+.fast-tables {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.fast-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  background: var(--card);
+}
+.fast-table caption {
+  caption-side: top;
+  padding: 0 0 4px;
+  text-align: left;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 750;
+}
+.fast-table th,
+.fast-table td {
+  padding: 3px 5px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fast-table th {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .25px;
+  text-transform: uppercase;
+}
+.fast-table th:first-child,
+.fast-table td:first-child { width: 24px; text-align: center; }
+.fast-table th:nth-child(3),
+.fast-table td:nth-child(3) { width: 62px; }
+.fast-table th:nth-child(4),
+.fast-table td:nth-child(4) { width: 48px; }
+.fast-table .rank { color: var(--muted); font-variant-numeric: tabular-nums; }
+.fast-table .time { font-variant-numeric: tabular-nums; font-weight: 650; }
+.fast-table .puzzle { color: var(--accent); font-weight: 700; }
+.fast-table .empty { color: var(--muted); text-align: center; }
+.fast-table tbody tr:nth-child(even) { background: #f7f9fd; }
+
+@media (max-width: 640px) {
+  .fast-tables { grid-template-columns: 1fr; }
+}
 
 .lbmine {
   margin: 10px 0 0;

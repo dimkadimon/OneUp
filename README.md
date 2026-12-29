@@ -28,8 +28,8 @@ it nicer to play on a screen:
 * Finish it, type your name, and the win panel says **how you compare**:
   faster than X% of today's players and your global rank. The leaderboard tab
   lists the **top 10** and then your own time and position.
-* **Share my time** copies `I solved puzzle #123 in 1:23.4 time <link>` — the
-  time and the puzzle number, never the grid.
+* **Share my time** copies `I solved puzzle 9×9 #123 in 1:23.4 time <link>` —
+  the time, grid size and puzzle number, never the grid itself.
 
 ## The rules
 
@@ -92,7 +92,7 @@ the name box for the leaderboard and a **Share my time** button — the solved
 board simply stays on screen behind it, and *Clear cell* greys out with nothing
 left to clear. Sharing uses the system share sheet where there is one and the
 clipboard everywhere else (copying
-`I solved puzzle #123 in 1:23.4 time <link>`), and it never shares the grid
+`I solved puzzle 9×9 #123 in 1:23.4 time <link>`), and it never shares the grid
 itself.
 
 The grid is sized to the viewport: on a phone the board, the place row and the
@@ -128,7 +128,8 @@ the size you are playing, and finishing offers *Next practice puzzle*.
 * **Play** — the menu, then the board, the two number rows and the win panel.
 * **Leaderboard** — today's fastest solvers: the **top ten**, then a line with
   your own time and where you rank. The panel also shows cumulative podium
-  finishes and the **top three times for each grid size**.
+  finishes and four compact **top-three tables**, one for each grid size, with
+  puzzle numbers instead of dates.
 * **About** — the rules, a small picture of an annotated board, and the credit
   for the original game.
 

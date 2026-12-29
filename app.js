@@ -709,11 +709,11 @@
 
   function setSubmitStatus(text) { $('#submitStatus').textContent = text || ''; }
 
-  /** Text shared with friends: the time, never the grid. */
+  /** Text shared with friends: time, grid size and puzzle number, never the grid. */
   function shareText() {
     const label = game.mode === 'practice'
       ? game.n + '×' + game.n + ' #' + (practiceIndex(game.pid) + 1)
-      : '#' + dailyNo(game.date);
+      : game.n + '×' + game.n + ' #' + dailyNo(game.date);
     return 'I solved puzzle ' + label + ' in ' + fmtTime(game.elapsed) + ' time';
   }
 
@@ -1436,50 +1436,85 @@
     });
     box.hidden = false;
 
-    // Top three known times per grid size: rank · size · who · time · when.
+    // Four compact tables: rank · player · time · puzzle number.
     // Older pods only have fast; fastTop is merged with it for compatibility.
     const fastBox = $('#fastBox');
     const fastList = $('#fastList');
     const fastStatus = $('#fastStatus');
     if (fastBox && fastList && fastStatus) {
-      const fastRows = [];
-      const sizes = new Set([
+      const fastSizes = [6, 7, 8, 9];
+      const bySize = new Map(fastSizes.map((n) => [n, []]));
+      const sizeKeys = new Set([
         ...Object.keys(pod.fastTop || {}),
         ...Object.keys(pod.fast || {}),
       ]);
-      for (const k of sizes) {
+      for (const k of sizeKeys) {
         const n = parseInt(k, 10);
-        if (!(n > 0)) continue;
-        const records = [];
+        if (!bySize.has(n)) continue;
+        const records = bySize.get(n);
         for (const v of [
           ...fastRecords(pod.fastTop && pod.fastTop[k]),
           ...fastRecords(pod.fast && pod.fast[k]),
         ]) addFastRecord(records, v);
-        records.slice(0, FAST_TOP_LIMIT).forEach((v, idx) => {
-          fastRows.push({ n, rank: idx + 1, v });
-        });
       }
-      fastRows.sort((a, b) => a.n - b.n || a.rank - b.rank);
+      const hasFastRows = fastSizes.some((n) => bySize.get(n).length > 0);
       fastList.innerHTML = '';
-      fastStatus.textContent = 'Top 3 times per grid size · since ' + prettyDate(FAST_SINCE);
-      if (!fastRows.length) {
+      fastStatus.textContent = 'Top 3 times per grid size';
+      if (!hasFastRows) {
         fastBox.hidden = true;
       } else {
-        fastRows.forEach((r) => {
-          const li = document.createElement('li');
-          const rank = document.createElement('span');
-          rank.className = 'rank';
-          rank.textContent = r.rank + '.';
-          const nm = document.createElement('span');
-          nm.className = 'nm';
-          nm.textContent = r.n + '×' + r.n + ' · ' + r.v[1];
-          const tm = document.createElement('span');
-          tm.className = 'tm';
-          tm.textContent = fmtTime(r.v[0] * 10) + ' · ' + prettyDate(r.v[2]);
-          li.append(rank, nm, tm);
-          fastList.appendChild(li);
-        });
         fastBox.hidden = false;
+        for (const n of fastSizes) {
+          const table = document.createElement('table');
+          table.className = 'fast-table';
+          table.dataset.size = String(n);
+          const caption = document.createElement('caption');
+          caption.textContent = n + '×' + n;
+          table.appendChild(caption);
+
+          const thead = document.createElement('thead');
+          const headerRow = document.createElement('tr');
+          for (const label of ['#', 'Player', 'Time', 'Puzzle']) {
+            const th = document.createElement('th');
+            th.scope = 'col';
+            th.textContent = label;
+            headerRow.appendChild(th);
+          }
+          thead.appendChild(headerRow);
+
+          const tbody = document.createElement('tbody');
+          const records = bySize.get(n);
+          if (!records.length) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 4;
+            td.className = 'empty';
+            td.textContent = 'No times yet';
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+          } else {
+            records.slice(0, FAST_TOP_LIMIT).forEach((v, idx) => {
+              const tr = document.createElement('tr');
+              const puzzleNo = dailyNo(v[2]);
+              const values = [
+                String(idx + 1),
+                v[1],
+                fmtTime(v[0] * 10),
+                puzzleNo > 0 ? '#' + puzzleNo : '—',
+              ];
+              const classes = ['rank', 'player', 'time', 'puzzle'];
+              values.forEach((value, column) => {
+                const td = document.createElement('td');
+                td.className = classes[column];
+                td.textContent = value;
+                tr.appendChild(td);
+              });
+              tbody.appendChild(tr);
+            });
+          }
+          table.append(thead, tbody);
+          fastList.appendChild(table);
+        }
       }
     }
   }
