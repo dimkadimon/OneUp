@@ -80,7 +80,10 @@ notes in that cell with it**. *Undo* walks back through every move, both placed
 numbers and notes, exactly as they were.
 
 Today's puzzle is **one attempt only**: the *Restart* button is there for
-practice puzzles, never for the daily one.
+practice puzzles, never for the daily one. An administrator can provide a
+player-specific replay link in the form `?reset=day&player=Name&day=YYYY-MM-DD`.
+It clears that player's saved board and local score for the selected day, while
+leaving other players' local scores intact; it does not delete remote scores.
 
 Switching tabs, minimising the window or hiding the browser pauses the puzzle
 automatically, so leaving the page never costs you time; resuming, restarting or

@@ -2073,16 +2073,34 @@
   }
   async function boot() {
     // ?reset=1 — wipe this device's saved puzzles, times and scores;
-    // ?reset=day — wipe only the daily puzzle's state (practice bests stay)
-    const resetQ = new URLSearchParams(location.search).get('reset');
+    // ?reset=day — wipe only the daily puzzle's state (practice bests stay).
+    // ?reset=day&player=Name&day=YYYY-MM-DD — reset one player's saved board
+    // and local score for that day, leaving other players' local scores intact.
+    const resetParams = new URLSearchParams(location.search);
+    const resetQ = resetParams.get('reset');
+    const resetPlayer = (resetParams.get('player') || '').trim();
     if (resetQ === '1' || resetQ === 'day') {
       try {
+        const resetDay = resetParams.get('day') || todayStr();
         Object.keys(localStorage).forEach((k) => {
           if (k.indexOf('oneup.') !== 0) return;
-          const dailyKey = k.indexOf('oneup.state.20') === 0
-            || k.indexOf('oneup.submitted.20') === 0
-            || k.indexOf('oneup.local.20') === 0;
-          if (resetQ === '1' || dailyKey) localStorage.removeItem(k);
+          if (resetQ === '1') { localStorage.removeItem(k); return; }
+          if (!resetPlayer) {
+            const dailyKey = k.indexOf('oneup.state.20') === 0
+              || k.indexOf('oneup.submitted.20') === 0
+              || k.indexOf('oneup.local.20') === 0;
+            if (dailyKey) localStorage.removeItem(k);
+            return;
+          }
+          if (k === 'oneup.state.' + resetDay || k === 'oneup.submitted.' + resetDay) {
+            localStorage.removeItem(k);
+          } else if (k === 'oneup.local.' + resetDay) {
+            const saved = store.get('local.' + resetDay, []);
+            if (!Array.isArray(saved)) return;
+            const kept = saved.filter((e) => !e || e.name !== resetPlayer);
+            if (kept.length) store.set('local.' + resetDay, kept);
+            else localStorage.removeItem(k);
+          }
         });
       } catch (e) { /* ignore */ }
       history.replaceState(null, '', location.pathname + location.hash);
