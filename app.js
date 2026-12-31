@@ -117,8 +117,10 @@
   const dailyNo = (dateStr) => (data.manifest
     ? dayNumber(dateStr) - dayNumber(data.manifest.start) + 1 : null);
 
-  /** Fastest-per-size records only count entries from this date onwards. */
-  const FAST_SINCE = '2026-12-25';
+  /** Fastest-per-size records restart with tomorrow's daily. */
+  const FAST_SINCE = '2027-01-01';
+  /** Medal history keeps its original start; resetting fast times must not reset it. */
+  const POD_SINCE = '2026-12-25';
 
   /** Grid size for a daily date, from the manifest cycle (0 when unknown). */
   function sizeFor(day) {
@@ -198,6 +200,15 @@
       const best = fastTop[k] && fastTop[k][0];
       if (best && (!fast[k] || best[0] < fast[k][0])) fast[k] = best;
     }
+  }
+
+  /** Remove pre-reset fast records from a cached podium without touching medals. */
+  function cleanFastPod(pod) {
+    if (!pod) return pod;
+    const fastTop = mergeFastTop(pod.fastTop, pod.fast);
+    const fast = {};
+    syncFastBest(fast, fastTop);
+    return Object.assign({}, pod, { fast, fastTop });
   }
 
   async function loadManifest() {
@@ -784,7 +795,7 @@
       for (const src of [a, b]) {
         for (const k of Object.keys(src || {})) {
           const v = src[k];
-          if (!v || !(v[0] > 0)) continue;
+          if (!validFastRecord(v)) continue;
           if (!out[k] || v[0] < out[k][0]) out[k] = v;
         }
       }
@@ -796,7 +807,7 @@
       const out = {};
       for (const k of Object.keys(bag || {})) {
         const v = bag[k];
-        if (v && v[0] > 0 && v[2] >= FAST_SINCE) out[k] = v;
+        if (validFastRecord(v)) out[k] = v;
       }
       return out;
     }
@@ -1005,12 +1016,12 @@
           // was lost and the retained podium-era days must be rebuilt.  Keep
           // the one-prior-day first-run case from counting retroactively.
           const priorPodiumDays = Object.keys(days).filter((d) =>
-            d >= FAST_SINCE && d < today && (days[d] || []).length);
+            d >= POD_SINCE && d < today && (days[d] || []).length);
           const hasPrePodiumScores = Object.keys(days).some((d) =>
-            d < FAST_SINCE && (days[d] || []).length);
+            d < POD_SINCE && (days[d] || []).length);
           const recover = priorPodiumDays.length > 0 &&
             (hasPrePodiumScores || priorPodiumDays.length > 1);
-          data.podStart = recover && today >= FAST_SINCE ? FAST_SINCE : today;
+          data.podStart = recover && today >= POD_SINCE ? POD_SINCE : today;
           changed = true;
         }
         const start = data.podStart;
@@ -1391,6 +1402,7 @@
 
   /** Cumulative 1st/2nd/3rd finishes and fastest times — under the board. */
   function renderPodium(pod, persist = true) {
+    pod = cleanFastPod(pod);
     const box = $('#podiumBox');
     const list = $('#podiumList');
     const status = $('#podiumStatus');
@@ -1544,7 +1556,7 @@
 
   /** Return a pod copy with valid daily entries folded into both fast bags. */
   function foldFastEntries(pod, entries, day) {
-    const out = Object.assign({}, pod);
+    const out = cleanFastPod(pod);
     if (!Array.isArray(entries) || !entries.length || !(day >= FAST_SINCE)) return out;
     const n = sizeFor(day);
     if (!n) return out;
@@ -2075,6 +2087,10 @@
       } catch (e) { /* ignore */ }
       history.replaceState(null, '', location.pathname + location.hash);
     }
+    // Drop old per-size records from this device immediately; keep the daily
+    // scores and medal cache intact.  The date filter also covers older clients.
+    const cachedForReset = store.get('pod-cache', null);
+    if (cachedForReset) store.set('pod-cache', cleanFastPod(cachedForReset));
     try {
       await loadManifest();
     } catch (err) {
