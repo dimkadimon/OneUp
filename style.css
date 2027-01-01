@@ -22,7 +22,12 @@
   color-scheme: light;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+  /* Rapid puzzle moves must not trigger mobile browsers' double-tap zoom.
+     Manipulation still allows normal scrolling and deliberate pinch-zoom. */
+  touch-action: manipulation;
+}
 [hidden] { display: none !important; }
 
 html, body {
